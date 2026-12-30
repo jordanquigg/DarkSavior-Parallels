@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1120 242" width="1120" height="242" role="img" aria-labelledby="name caption">
+  <title id="name">Dark Savior — Parallels</title>
+  <desc id="caption">Five golden paths meet beneath a star above a blue mountain pass.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#071326"/><stop offset=".54" stop-color="#122c43"/><stop offset="1" stop-color="#31646f"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#fff0bd"/><stop offset="1" stop-color="#ce884a"/>
+    </linearGradient>
+    <g id="pass">
+      <path fill="#22485a" d="M0 69 39 107 68 94 109 128 155 110 213 146 234 140 290 175 345 183 386 200 464 213 560 229V242H0Z"/>
+      <path fill="#132d42" d="M0 120 38 136 69 127 152 174 205 155 246 189 297 185 355 211 410 209 480 229 560 238V242H0Z"/>
+      <path fill="#091a2b" d="M0 131 65 159 109 156 160 189 211 196 230 211 291 207 371 229 438 231 499 242H0Z"/>
+      <path fill="none" stroke="#8fbaba" opacity=".38" d="M0 70 39 108 68 95 109 129 155 111 213 147M126 167 152 175 205 156 246 190"/>
+      <g stroke="#eab979" stroke-width="1.25" fill="none">
+        <path d="M25 23H494L526 42H554M25 217H242M42 23 25 40V88M52 23 25 50"/>
+        <path d="M365 164H429M373 168H417" opacity=".75"/>
+      </g>
+      <path fill="#edbd7b" d="m359 160 4 4-4 4-4-4zm-111 53 4 4-4 4-4-4z"/>
+      <g fill="#ffdfa2">
+        <circle cx="78" cy="58" r="1.4"/><circle cx="141" cy="78" r="1"/><circle cx="250" cy="52" r="1.5"/>
+        <circle cx="184" cy="102" r="1"/><circle cx="294" cy="141" r="1"/><circle cx="340" cy="42" r="1"/>
+        <path d="m210 65 1.4 6.5 5.6 1.5-5.6 1.5L210 81l-1.4-6.5L203 73l5.6-1.5z"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="1120" height="242" fill="url(#sky)"/>
+  <use xlink:href="#pass"/><use xlink:href="#pass" transform="translate(1120 0) scale(-1 1)"/>
+  <path fill="url(#gold)" d="m560 13 5 22 16 7-16 6-5 18-5-18-16-6 16-7z"/>
+  <path d="M560 23 548 42l12 13 12-13Z" fill="#173146"/>
+  <path d="m560 34 4 8-4 7-4-7z" fill="#fff0bd"/>
+  <g text-anchor="middle">
+    <text x="564" y="130" fill="#fff1d2" font-family="Georgia, 'Times New Roman', serif" font-size="76" letter-spacing="7">DARK SAVIOR</text>
+    <text x="565" y="173" fill="#f9cd88" font-family="Verdana, Arial, sans-serif" font-size="23" letter-spacing="10">PARALLELS</text>
+  </g>
+  <path d="M448 242 560 197 672 242M502 242 560 197 618 242M560 197V242" fill="none" stroke="url(#gold)" stroke-width="1.6"/>
+  <path d="m560 191 6 6-6 6-6-6Z" fill="#f9cd88"/>
+</svg>

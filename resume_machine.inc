@@ -1,11 +1,10 @@
 
-// Only one SH-2 runs at a time. The other is suspended in its idle read or at
-// the end of a poll, with all guest registers and resume points already saved.
-void snapshot::restart_slave() {
-    if (g_slave_on) {
-        g_slave_thread=true;
-        std::thread(slave_main).detach();
-    }
+// The master has unwound. Use the normal reset handshake to unwind the
+// suspended slave's native calls too. Its thread waits in the boot loop
+// until the newly restored machine actually schedules it.
+void snapshot::park_slave() {
+    slave_off();
+    if (resume::top[0] || resume::top[1]) sat_fatal("CPU still active during restore");
 }
 
 void resume::finish_poll(SH2Context& c) {
@@ -34,6 +33,10 @@ void resume::finish_poll(SH2Context& c) {
         ds_interrupts.pop_back();
     } else {
         if (!checkpoint::loading) invalid();
+        if (g_slave_on && !g_slave_thread) {
+            g_slave_thread=true;
+            std::thread(slave_main).detach();
+        }
         snapshot::resume_video();
         ds_after_video();
     }

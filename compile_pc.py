@@ -20,6 +20,16 @@ PC = Path("PC")
 COMPILER_FLAGS = []
 
 
+def update_texture_guide(path):
+    """Upgrade the shipped Inspect instructions, preserving player or pack author notes."""
+    if not path.exists():
+        return True
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
+        return False
+    previous = "c0ca81cfed7e36b6861b777bae7b25ed639b256e00610c69f7ce064bed1832cb"
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == previous
+
+
 def signature(paths, flags):
     h = hashlib.sha256(repr(flags).encode())
     for path in paths:
@@ -34,14 +44,14 @@ def build_shaders():
     output = OBJ / "gpu_programs.inc"
     stamp = output.with_suffix(".stamp")
     flags = ["g++", *COMPILER_FLAGS, "-static", "-std=gnu++20", "-O2"]
-    key = signature([helper, Path("gpu_shader.inc")], flags)
+    key = signature([helper, Path("gpu_shader.inc"), Path("hd2d_shader.inc")], flags)
     if output.is_file() and stamp.is_file() and stamp.read_text() == key:
         return
     print("Compiling Direct3D shaders", flush=True)
     tool = OBJ / "build_shaders.exe"
     subprocess.run([*flags, helper, "-o", tool], check=True)
     data = subprocess.check_output([tool])
-    if not data or data.count(b"Code[]={") != 4:
+    if not data or data.count(b"Code[]={") != 9:
         raise RuntimeError("Incomplete Direct3D shader output")
     output.write_bytes(data)
     stamp.write_text(key)
@@ -79,7 +89,7 @@ def compile_one(src):
     if src.name in ("gpu.cpp","host.cpp","test_menu.cpp","test_gpu.cpp","dialogue.cpp"):
         headers.append(Path("colour.h"))
     if src.name in ("settings.cpp", "settings_draw.cpp", "host.cpp", "test_menu.cpp", "test_gpu.cpp", "sound.cpp", "cdblock.cpp",
-                    "checkpoint.cpp", "launcher.cpp", "smpc.cpp", "video.cpp", "machine.cpp"):
+                    "checkpoint.cpp", "resume.cpp", "launcher.cpp", "smpc.cpp", "video.cpp", "machine.cpp"):
         headers.extend((Path("settings.h"), Path("checkpoint.h"), Path("bindings.h")))
         flags.append("-I.")
     if src.name == "dispatch.cpp":
@@ -113,8 +123,12 @@ def compile_one(src):
     if src.name=="gpu_scene.cpp":
         headers.append(Path("stair_camera.h"))
         headers.append(Path("gpu_crossing.inc"))
-    if src.name in ("gpu.cpp","host.cpp","test_menu.cpp"):
+        headers.append(Path("gpu_lights.inc"))
+        headers.append(GEN / "fixtures.inc")
+    if src.name in ("gpu.cpp","host.cpp","test_menu.cpp","settings_draw.cpp"):
         headers.append(Path("gpu.h"))
+    if Path("settings.h") in headers or Path("gpu.h") in headers:
+        headers.append(Path("hd2d.h"))
     if src.name=="gpu.cpp":
         headers.extend((Path("texture_pack.h"),Path("texture_guide.inc")))
         headers.append(OBJ / "gpu_programs.inc")
@@ -143,7 +157,7 @@ def link(target, objects, libs=()):
 def build(jobs=10, menu_test=False, gpu_test=False, progress=None):
     from translate import INPUTS, BOOT_HASH
     boot = INPUTS/"0BOOT.BIN"
-    if not boot.is_file() or hashlib.sha256(boot.read_bytes()).hexdigest()!=BOOT_HASH:
+    if not boot.is_file() or not (GEN/"fixtures.inc").is_file() or hashlib.sha256(boot.read_bytes()).hexdigest()!=BOOT_HASH:
         raise SystemExit("Translate the US disc with Build.cmd before compiling.")
     if not shutil.which("g++") or not shutil.which("gcc"):
         raise SystemExit("Install 64-bit MinGW-w64 with C++20 and put gcc and g++ on PATH.")
@@ -199,7 +213,7 @@ def build(jobs=10, menu_test=False, gpu_test=False, progress=None):
     if not (menu_test or gpu_test):
         folder=PC/"Textures"
         folder.mkdir(exist_ok=True)
-        if not (folder/"Readme.txt").exists():
+        if update_texture_guide(folder/"Readme.txt"):
             shutil.copy2("TexturePacks.txt",folder/"Readme.txt")
     link(Path("build/selftest.exe"), [obj[s] for s in common + tests])
     link(Path("build/test_expand.exe"), [obj[s] for s in common + [RT / "services_stub.cpp", Path("test_resume.cpp"), player_table, expansion_test]])

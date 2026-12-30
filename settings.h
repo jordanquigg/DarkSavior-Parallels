@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include "checkpoint.h"
 #include "bindings.h"
+#include "hd2d.h"
 #include <algorithm>
 #include <array>
 #include <string>
@@ -11,12 +12,16 @@ struct Frame;
 namespace settings {
 enum Tab { Game, Video, Audio, Controls, States, Tabs };
 enum Option {
-    Pause, Skip, Capture, QuickSlot, PrepareLoad, SaveProfile, StartupStyle,
+    Pause, Capture, Skip, StartupStyle,
     Fullscreen, Aspect, Filter, Lines, Brightness, StairCamera, CameraDistance, Sync, Resolution, MotionRate,
-    Transparency, HDCharacters, HDEnvironments, HDDialogue, Crossings, DepthFix, ContinuousWater, Colour, Textures, Backgrounds,
+    Transparency, HDDialogue, Crossings, Colour, Backgrounds, HD2D,
+    HDShading, HDRim, HDContact, HDOcclusion, HDLights, HDBloom, HDHaze, HDTone, HDFocus, HDVignette,
+    Textures,
     Master, Disc, Channels, Mute, MuteAway,
-    Deadzone, KeyboardLayout, ControllerLayout, Count
+    Deadzone, KeyboardLayout, ControllerLayout,
+    QuickSlot, PauseOnLoad, SaveProfile, Count
 };
+static_assert(Textures-HDShading==hd2d::Count);
 enum Kind { Toggle, Choices, Slider };
 struct Item {
     const char* key;
@@ -27,7 +32,7 @@ struct Item {
     const wchar_t* values[8] = {};
 };
 extern const Item items[Count];
-inline constexpr int first[] = {Pause, Fullscreen, Master, Deadzone, Count};
+inline constexpr int first[Tabs+1] = {Pause, Fullscreen, Master, Deadzone, QuickSlot, Count};
 inline constexpr const wchar_t* titles[] = {L"Game", L"Video", L"Audio", L"Controls", L"Save / Load"};
 
 struct Options {
@@ -35,6 +40,7 @@ struct Options {
     bindings::Profiles profiles;
     std::array<std::wstring,checkpoint::profile_count> names{};
     std::wstring profile() const;
+    hd2d::Mix effects() const;
     Layout layout(Device d) const { return Layout(values[d==Keyboard?KeyboardLayout:ControllerLayout]); }
     bindings::Map& mapping(Device d) { return profiles.maps[d][layout(d)]; }
     int& operator[](Option id) { return values[id]; }
@@ -44,7 +50,7 @@ struct Options {
     bool save(const std::string& file) const;
 };
 extern Options opt;
-void banner(SDL_Renderer* r, int w, int h, const std::wstring& message, int progress);
+void banner(SDL_Renderer* r, int w, int h, const std::wstring& message);
 void clear_banner();
 bool draw_startup(SDL_Renderer* r,int w,int h,const Frame& frame);
 bool at_title(const Frame& frame);
@@ -58,7 +64,11 @@ struct Panel {
     static constexpr int tabY = 77, tabH = 48, rowY = 139, rowH = 44;
     static constexpr int slideL = 360, slideR = 534, left = 348, right = 598;
     static constexpr int cardW=196, cardStep=204, cardH=318, actionY=rowY+196, actionH=39;
-    enum Action { Load, Save, Backup, Resume, None };
+    enum Action { Load, Save, Backup, SlotSetting, PauseSetting, ProfileSetting, Undo, Resume, None, OpenTextures };
+    static constexpr int settingsY=rowY+cardH+8, settingH=38;
+    static constexpr bool stateOption(int i) { return i>=SlotSetting && i<Undo; }
+    static constexpr int bottom() { return settingsY+(Undo-SlotSetting)*settingH; }
+    static constexpr int height() { return bottom()+119; }
     int card=0;
     Action command=None;
     checkpoint::Preview slots[3][2];
@@ -84,11 +94,23 @@ struct Panel {
     void bind(int code);
     bool capture(const SDL_Event& e);
     void cancel();
-    int offset=0, capacity=9;
+    int offset=0;
     float grab=0, wheel=0;
     int start() const { return tab==Controls ? bindingRow : 0; }
     int listY() const { return rowY+(tab==Controls ? 2*rowH+32 : 0); }
-    int visible() const { return std::min(capacity,size()-start()); }
+    // Short lists use the same body for two groups with inline help.
+    // Longer lists automatically switch to the scrolling layout.
+    bool grouped() const { return (tab==Game || tab==Audio) && size()<=5; }
+    int rowHeight() const {
+        if(tab==States)return settingH;
+        return grouped() ? (bottom()-rowY-80)/size() : rowH;
+    }
+    int rowTop(int i) const {
+        if(tab==States)return settingsY+(i-SlotSetting)*settingH;
+        if(grouped())return rowY+(i<2?40:80)+i*rowHeight();
+        return listY()+(i-start()-offset)*rowH;
+    }
+    int visible() const { return std::min((bottom()-listY())/rowH,size()-start()); }
     int limit() const { return size()-start()-visible(); }
     int thumbH() const { return std::max(24,visible()*rowH*visible()/(size()-start())); }
     int thumbY() const { return listY()+(limit()?offset*(visible()*rowH-thumbH())/limit():0); }
@@ -103,14 +125,20 @@ struct Panel {
     bool failed = false;
     SDL_FRect rect{};
     SDL_Texture* texture = nullptr;
+    bool hideEffects() const { return tab==Video && opt[HD2D]!=hd2d::Custom; }
     int size() const {
-        if(tab==States)return 3;
+        if(tab==States)return Undo;
         if(tab==Controls)return bindingRow+bindings::Commands+int(device==Controller);
-        return first[tab+1]-first[tab];
+        return first[tab+1]-first[tab]-(hideEffects()?hd2d::Count:0);
     }
-    int bottom() const { return tab==States ? rowY+cardH : listY()+visible()*rowH; }
-    int height() const { return bottom() + 119; }
-    Option id() const { return tab==Controls ? Deadzone : Option(first[tab] + row); }
+    Option id(int i) const {
+        if(tab==Controls)return Deadzone;
+        if(hideEffects() && i>HD2D-Fullscreen)i+=hd2d::Count;
+        return Option(first[tab]+i-(tab==States?SlotSetting:0));
+    }
+    Option id() const { return id(row); }
+    bool effectsRow() const { return tab==Video && row<size() && id()>=HD2D && id()<=HDVignette; }
+    bool textureRow() const { return tab==Video && row<size() && id()==Textures; }
     bool slider() const {
         return row<size() && tab!=States && (tab==Controls ? row==bindingRow+bindings::Commands : items[id()].kind==Slider);
     }

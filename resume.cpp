@@ -1,4 +1,5 @@
 #include "snapshot.h"
+#include "checkpoint.h"
 #include "saturn.h"
 #include <algorithm>
 #include <cstdlib>
@@ -9,6 +10,7 @@ static std::vector<Site> saved[2];
 
 [[noreturn]] void invalid() {
     std::fprintf(stderr,"Invalid CPU continuation in save state\n");
+    if (checkpoint::loading && g_cpu==&g_master) throw checkpoint::InvalidContinuation{};
     std::fflush(stderr);
     std::_Exit(3);
 }

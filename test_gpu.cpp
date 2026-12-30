@@ -13,12 +13,25 @@
 #include <memory>
 static bool SDLCALL inspect(SDL_Renderer*);
 #define SDL_RenderPresent inspect
+#define host_open usual_open
 #define host_pace usual_pace
 #define host_pad usual_pad
 #include "build/runtime/host.cpp"
 #undef host_pad
 #undef host_pace
 #undef SDL_RenderPresent
+#undef host_open
+
+// Keep original-renderer comparisons and experimental filters isolated
+// from player settings, including INI files written by older builds.
+bool host_open(){
+    if(!usual_open())return false;
+    textureFilters.characters=SDL_getenv("DS_TEST_FILTER_ACTORS")!=nullptr;
+    textureFilters.environments=SDL_getenv("DS_TEST_FILTER_WORLD")!=nullptr;
+    world_view::fixDepth=!SDL_getenv("DS_TEST_ORIGINAL_DEPTH");
+    world_view::continuousWater=!SDL_getenv("DS_TEST_LOCAL_WATER");
+    return true;
+}
 
 using Microsoft::WRL::ComPtr;
 static Uint64 start_ns,read_ns;
@@ -106,6 +119,33 @@ static void pair_preview(const Frame& original,const Frame& hd,bool scenery){
         std::copy_n(hd.px.begin()+from,width,dest+width+4);
     }
     write_png(g_cfg.out+"/pair-"+std::to_string(sat_vblanks())+".png",pair);
+}
+
+// Use the same held display list and preview handler as the F1 controls.
+static void effects_samples(SDL_Renderer* r,bool individual){
+    const auto initial=ui::opt;
+    auto preview=[&](const ui::Options& value,const std::string& prefix){
+        const auto previous=ui::opt;
+        ui::opt=value;
+        apply_changes(previous);
+        capture(r,(prefix+"-").c_str());
+    };
+    auto opt=initial;
+    opt[ui::HD2D]=hd2d::Light;
+    preview(opt,"light");
+    opt[ui::HD2D]=hd2d::Full;
+    preview(opt,"full");
+    opt[ui::HD2D]=hd2d::Custom;
+    preview(opt,"custom");
+    std::fill_n(opt.values.begin()+ui::HDShading,hd2d::Count,0);
+    preview(opt,"zero");
+    if(individual)for(int i=ui::HDShading;i<ui::Textures;++i){
+        opt.values[i]=100;
+        preview(opt,ui::items[i].key);
+        opt.values[i]=0;
+    }
+    preview(initial,"back");
+    sat_note("HD-2D: focus depth %u",gpu::layers.scene->focusDepth);
 }
 
 // Isolated reference draws of this exact field. Remove mesh surfaces, then
@@ -253,11 +293,12 @@ static void test_route(SDL_Renderer* renderer,uint64_t field){
 
 static bool SDLCALL inspect(SDL_Renderer* renderer){
     const auto n=sat_vblanks();
-    if(SDL_getenv("DS_TEST_PACK") &&
+    if((SDL_getenv("DS_TEST_PACK") || SDL_getenv("DS_TEST_F12")) &&
        (","+g_cfg.shots+",").find(","+std::to_string(n+1)+",")!=std::string::npos){
         SDL_Event f12{};
         f12.type=SDL_EVENT_KEY_DOWN;
         f12.key.scancode=SDL_SCANCODE_F12;
+        if(SDL_getenv("DS_TEST_PACK"))f12.key.mod=SDL_KMOD_SHIFT;
         f12.key.down=true;
         SDL_PushEvent(&f12);
     }
@@ -315,7 +356,10 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
         }
     }
     static std::ofstream samples(g_cfg.out+"/cost.csv");
-    if(resumePrompt){resumePrompt=false;toastUntil=0;}
+    // Dismiss both load modes after the initial native frame so timed
+    // notifications cannot change later fullscreen comparisons.
+    resumePrompt=false;
+    toastUntil=0;
     auto before=SDL_GetTicksNS();
     if(SDL_getenv("DS_PACED")) {
         if(!context){
@@ -367,6 +411,8 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
     read_count=0;read_ns=0;
     if(g_cfg.shots.size() && (","+g_cfg.shots+",").find(","+std::to_string(n)+",")!=std::string::npos){
         const Frame current=capture(renderer);
+        if(enhanced && scene && SDL_getenv("DS_TEST_HD2D"))
+            effects_samples(renderer,SDL_getenv("DS_TEST_SLIDERS")!=nullptr);
         if(enhanced && SDL_getenv("DS_TEST_PACK_CYCLE"))animated_material(renderer);
         if(enhanced && SDL_getenv("DS_TEST_PACK")){
             const auto before=ui::opt;
@@ -392,16 +438,14 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
         if(enhanced && scene && SDL_getenv("DS_TEST_TRANSPARENCY"))transparency_samples(renderer);
         const bool scenery=SDL_getenv("DS_TEST_ENVIRONMENTS")!=nullptr;
         if(enhanced && scene && (scenery || SDL_getenv("DS_TEST_CHARACTERS"))){
-            const auto before=ui::opt;
-            const auto option=scenery?ui::HDEnvironments:ui::HDCharacters;
-            ui::opt[option]^=1;
-            apply_changes(before);
+            auto& filter=scenery?textureFilters.environments:textureFilters.characters;
+            filter=!filter;
+            upload(*g_last);
             const Frame switched=capture(renderer,"switch-");
-            if(before[option])pair_preview(switched,current,scenery);
+            if(!filter)pair_preview(switched,current,scenery);
             else pair_preview(current,switched,scenery);
-            const auto after=ui::opt;
-            ui::opt=before;
-            apply_changes(after);
+            filter=!filter;
+            upload(*g_last);
             capture(renderer,"back-");
         }
         if(enhanced && SDL_getenv("DS_TEST_DISTANCE")){

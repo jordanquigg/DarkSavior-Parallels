@@ -90,6 +90,12 @@ void upload(uint32_t source) {
 
 bool active() { return height || pending; }
 
+void reset() {
+    pending=height=0;
+    drawing={};
+    building={};
+}
+
 void state(snapshot::Archive& a, uint32_t version) {
     a(pending,height);
     // Version 4 stored just the two heights. Old slots resume with their

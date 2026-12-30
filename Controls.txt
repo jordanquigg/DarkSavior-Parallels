@@ -65,6 +65,7 @@ F9 twice            Load the selected state. Esc cancels a pending load.
 F10                 Cycle Sharp, Smooth and Scale2x
 F11 or Alt+Enter    Toggle fullscreen
 F12                 Save screenshot to saves
+Shift+F12           Create a texture filename guide in a GPU scene
 Esc                 Close settings, or quit while playing
 
 Settings
@@ -91,12 +92,29 @@ F1 > Video > Colour preset
 Original leaves the palette alone. Try Warm, Cool, Vivid or Soft.
 Hold Space or Y to preview the game. The F1 menu keeps its own colours.
 
-F1 > Video > Custom textures
-Off                 Keep original artwork
-On                  Load replacement PNGs from the Textures folder
-Inspect             Also make a clickable guide when you press F12
-Open saves\textures-N.html and click the image to find a filename.
-See Textures\Readme.txt for file sizes, filtering and reload steps.
+F1 > Video > HD-2D
+Off                 Keep the current picture (default)
+Light               Subtle shadows, lighting and outdoor focus
+Full                Previous Light look with a little more outdoor blur
+Custom              Show ten sliders, starting from Full
+Hold Space or Y and tap left or right on the HD-2D row to compare
+presets on the same paused scene. On a slider this changes its strength.
+Switching presets keeps your custom values. Set Soft shadows to zero
+for original shadows. Local lights sets lamp halos and coloured light.
+Bloom adds general glow. For Full's glow, use Local lights 45 and
+Bloom 15. Raise Outdoor depth of field above 50 to soften distant
+scenery further. Fights stay sharp. Vignette starts at zero.
+HD-2D uses the GPU. If you just switched from Software 1x,
+resume briefly to let the first 3D scene draw.
+
+F1 > Video > Use texture pack
+Off keeps the original game art. Turn this on to use replacement PNGs.
+While this row is selected, click Open folder, press O or use controller X.
+Put your pack PNGs directly in Textures. Returning to the game reloads
+the folder when enabled. Check the number of PNGs loaded beside the switch.
+The game ships without a pack. Leave it off if you have no replacements.
+To make a pack, press Shift+F12 during GPU gameplay. Open the resulting
+saves\textures-N.html to find filenames. See Textures\Readme.txt.
 
 F1 > Video > 3D motion
 60 FPS              Draw camera and character movement at 59.94 Hz on the GPU
@@ -110,20 +128,6 @@ Off                 Show the original checkerboard
 Hold Space or Y to preview. Turning it on in software mode selects GPU 1x.
 Switching to Software 1x turns it off.
 
-F1 > Video > HD characters
-Off                 Original sprites (default)
-On                  Smooth character outlines and shading on the GPU
-Hold Space or Y to preview. Try GPU 4x with the Sharp pixel filter.
-Turning it on selects at least GPU 2x. Selecting 1x turns it off.
-Scenery, text and the HUD keep their existing rendering.
-
-F1 > Video > HD environments
-Off                 Original scenery textures (default)
-On                  Smooth 3D surfaces such as bricks, railings and floors
-Character and scenery filters work independently. Hold Space or Y to preview.
-Use GPU 4x and Sharp for a clear comparison. Turning either switch on
-selects at least GPU 2x. Selecting 1x turns both off.
-
 F1 > Video > HD dialogue font
 Off                 Original lettering (default)
 On                  MFB Oldstyle for supported dialogue and choices
@@ -135,19 +139,11 @@ On                  Draw the adjacent bank at supported GPU crossings
 Off                 Show the map change at its original boundary
 With 60 FPS motion, shared scenery also moves through the change.
 
-F1 > Video > Scenery depth fixes
-On                  Correct depth and close seams between adjoining surfaces
-Off                 Preserve the original draw order
-
-F1 > Video > Continuous water
-On                  Keep water aligned as you move between linked maps
-Off                 Use the original local water projection on those maps
-
 F1 > Video > Smooth backgrounds
 On                  Draw other repeating water and mist at GPU resolution
 Off                 Use original samples for those backgrounds
-Use Continuous water for linked maps. These four switches take effect
-when you resume on the GPU. Software mode uses the original renderer.
+The GPU automatically aligns water on linked maps and corrects scenery
+depth. Software mode uses the original renderer.
 
 F1 > Video > Camera distance
 Original, +10%, +15%, +20% or +25% more of the level in each direction.
@@ -161,8 +157,8 @@ Full (default)      Smooth stairs and uneven planks as you walk or run
 Jumps, falls and manual camera controls keep their usual response.
 
 Save profiles
-At Press Start or the Start Game / Sound Test menu, go to F1 > Game >
-Save profile. Left and right switch profiles. Enter, controller A or a
+At Press Start or the Start Game / Sound Test menu, go to F1 >
+Save / Load > Save profile. Left and right switch profiles. Enter, controller A or a
 click on the name opens keyboard editing. Enter saves and Esc cancels.
 Delete clears the name. A blank name restores the default label.
 
@@ -179,15 +175,21 @@ Load state, Save here or Load backup. Confirm with Enter or A. Overwriting
 or loading from the menu asks twice. Esc or B cancels confirmation.
 Highlight Load backup to preview the previous state. Loading it leaves
 the current version in place. Each slot keeps one state-N.bak.dss.
+Below the cards, Save state slot selects the slot for F5 and F9.
+Pause after loading and Save profile are also here.
 
-F1 > Game > Prepare state loads is on by default. The first F9 or Load
-press starts checking the disc and preparing graphics in the background.
-Only confirmation loads the state. Esc cancels. Turn this off to save
-the extra background work if you often cancel or notice a hitch.
+Press F9 twice within 3.5 seconds. Esc cancels the first press.
+The game continues immediately in the same window. To wait at the
+saved frame, enable Save / Load > Pause after loading. Press A,
+Space, Enter or click to continue. Release the button used to confirm
+before pressing it again. F5 also works while paused in F1 settings.
 
-F9 twice restores the saved moment and pauses there. Press Space,
-Enter, the bottom face button or click to continue. F5 works while paused
-in F1 settings as well as during play. Keep saves\state-*.dss private.
+Loaded the wrong state? Open F1 > Save / Load > Undo load. Confirm
+twice to return to the moment just before that load. This discards
+play since the load. Undo works once, until the next successful load,
+profile change or exit. It never writes a slot or a backup.
+
+Keep saves\state-*.dss private.
 States require a compatible build and the same disc layout. Older
 quick-*.dss input recordings are separate and stay untouched.
 Use this build or newer to open states saved during a smoothed step.
@@ -196,5 +198,5 @@ inside the game can still overwrite those slots.
 
 Save from inside the game. Keep a copy of the saves folder before trying
 a different build. Save progress and later chapters still need playtesting.
-For a problem, keep last-run.log (last-restore.log after loading) and
-saves\hw-log.txt before launching again.
+For a problem, keep last-run.log and saves\hw-log.txt before launching
+again. A direct command-line restore uses last-restore.log instead.

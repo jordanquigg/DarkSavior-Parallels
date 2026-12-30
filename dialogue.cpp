@@ -33,14 +33,21 @@ bool mapped(){
     };
     for(int y=0;y<=30-8;++y)for(int x=0;x<=44-40;++x){
         if(tile(x,y)!=0x287)continue;
-        int n=0,arrows=0;
+        int n=0,arrow=-1,rows=0;
         for(;n<320;++n){
             const int id=tile(x+n/8,y+n%8);
-            page.cursor[n%8][n/8]=id!=0x287+n;
-            if(id==0x287+n)continue;
-            // A blinking choice cursor replaces a 2x2 block of blank cells.
-            // The compositor also verifies every actual ink pixel below.
-            if(id<0x13 || id>0x16 || ++arrows>4)break;
+            // The short arrow (Kaiser's report) spans two adjacent
+            // columns. The tall one (the ship offer) also uses two rows.
+            // Accept a complete cursor only, retaining its native pixels.
+            if(id!=0x287+n && arrow<0){
+                rows=id==0x0e?1:id==0x13?2:0;
+                if(!rows || n/8+1>=40 || n%8+rows>8)break;
+                arrow=n;
+            }
+            int dx=n/8-arrow/8,dy=n%8-arrow%8;
+            bool cursor=arrow>=0 && dx<2 && dy>=0 && dy<rows;
+            if(id!=(cursor?(rows==1?0x0e:0x13)+dx*rows+dy:0x287+n))break;
+            page.cursor[n%8][n/8]=cursor;
         }
         if(n==320){page.left=x*8;page.top=y*8;return true;}
     }
@@ -87,8 +94,9 @@ void decode(const uint8_t* tiles){
             int shift=0;
             for(const auto& p:patterns){
                 if(x+p.length>width || cols[x+p.length])continue;
-                // Choice labels use the same typeface one pixel higher.
-                shift=cols[x]==p.cols[0]?0:1;
+                // Short-cursor labels sit five pixels below the tall
+                // cursor baseline. Require the whole glyph to match.
+                shift=cols[x]==p.cols[0]?0:cols[x]==(p.cols[0]<<5)?5:1;
                 int j=0;
                 while(j<p.length && cols[x+j]==(p.cols[j]<<shift))++j;
                 if(j==p.length){match=&p;break;}

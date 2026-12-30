@@ -22,5 +22,6 @@ bool interact_only();
 constexpr uint32_t revealBudget=512;
 bool take_reveal();
 bool soft_wrap();
+void reset();
 void state(snapshot::Archive& a);
 }

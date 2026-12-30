@@ -8,16 +8,17 @@ import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 FILES = """
-README.md GUIDE.md ROADMAP.md Controls.txt TexturePacks.txt Build.cmd .gitignore .gitattributes setup_tools.py build_port.py portable.py
+README.md docs/parallels.svg CONTRIBUTING.md GUIDE.md ROADMAP.md Controls.txt TexturePacks.txt
+Build.cmd .gitignore .gitattributes setup_tools.py build_port.py portable.py
 builder/Parallels.cs builder/Window.cs recomplauncher.json LICENSE START-HERE.txt verify_builder.py
-translate.py compile_pc.py decoder.py runtime_port.py verify.py package_builder.py
+translate.py fixture_lights.py compile_pc.py decoder.py runtime_port.py verify.py package_builder.py
 launcher.cpp dispatch.cpp display.inc fallback.cpp decompiled.cpp test_expand.cpp
 settings.h settings.cpp settings_draw.cpp startup.inc bindings.h bindings.cpp menu_host.inc checkpoint.h checkpoint.cpp
 snapshot.h state_devices.py resume.h resume.cpp resume_machine.inc test_resume.cpp m68k_data.c
 actions.cpp actions.h stair_camera.cpp stair_camera.h
-gpu_crossing.inc verify_maps.py verify_wide.py verify_textures.py build_shaders.cpp colour.h texture_pack.h texture_guide.inc
+gpu_crossing.inc gpu_lights.inc verify_maps.py verify_wide.py verify_textures.py build_shaders.cpp colour.h texture_pack.h texture_guide.inc
 dialogue.cpp dialogue.h dialogue_glyphs.inc generate_font.py licenses/MFB-Oldstyle.txt
-gpu.h gpu.cpp gpu_shader.inc gpu_scene.h gpu_scene.cpp gpu_visibility.h gpu_layers.inc world_view.h test_gpu.cpp verify_gpu.py
+gpu.h gpu.cpp hd2d.h hd2d_shader.inc gpu_shader.inc gpu_scene.h gpu_scene.cpp gpu_visibility.h gpu_layers.inc world_view.h test_gpu.cpp verify_gpu.py
 test_menu.cpp test_raster.cpp verify_menu.py verify_startup.py verify_checkpoints.py verify_actions.py verify_stairs.py
 licenses/saturnkit.txt licenses/saturn-recomp.txt
 """.split()
@@ -30,7 +31,7 @@ def validate(root):
         file = root / name
         if not file.is_file() or file.is_symlink() or file.resolve() != file:
             raise FileNotFoundError(file)
-        if file.suffix.lower() not in ("", ".py", ".cpp", ".c", ".h", ".inc", ".cmd", ".txt", ".md", ".cs", ".json"):
+        if file.suffix.lower() not in ("", ".py", ".cpp", ".c", ".h", ".inc", ".cmd", ".txt", ".md", ".cs", ".json", ".svg"):
             raise ValueError(name)
         if "\x00" in file.read_text(encoding="utf-8"):
             raise ValueError(f"Unexpected binary in {name}")

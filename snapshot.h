@@ -69,6 +69,6 @@ void vdp2(Archive&);
 void sound(Archive&);
 void scsp(Archive&);
 void resume_video();
-void restart_slave();
+void park_slave();
 void cpu_stack(Archive&,int);
 } // namespace snapshot

@@ -12,6 +12,7 @@ void surface(uint32_t command, uint32_t depths, uint32_t object);
 void shadow(uint32_t command, uint32_t depth);
 void upload(uint32_t source);
 bool active();
+void reset();
 void state(snapshot::Archive&, uint32_t version);
 
 // One entry for each 32-byte command in P002's two geometry lists.

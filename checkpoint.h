@@ -12,21 +12,21 @@ extern int requested_profile;
 std::string directory();
 bool select_profile(int index);
 extern uint64_t save_at;
-extern bool loading, just_loaded, from_menu, load_backup;
-extern std::string channel;
-extern std::string executable;
-extern bool skip_movie;
+enum class Source { Slot, Backup, Undo, Recovery };
+extern Source source;
+extern bool loading, just_loaded, skip_movie;
 extern int64_t epoch;
 bool begin();
-bool join_request();
-bool await_confirmation();
-void prepare(int number, bool backup);
-void discard_preparation();
-void expire_preparation();
+// The machine catches this at the outer dispatch loop, after the current
+// translated calls and interrupt guards have unwound.
+struct Reload {};
+struct InvalidContinuation {};
+bool request(Source target);
+bool can_undo();
 bool restore();
+bool recover();
 void loaded();
 bool save();
-bool request(bool backup=false);
 enum class Status { Empty, Ready, Invalid, Incompatible, Unreadable };
 struct Preview {
     Status status=Status::Empty;
@@ -36,7 +36,4 @@ struct Preview {
     bool ready() const { return status==Status::Ready; }
 };
 Preview inspect(int number, bool backup);
-void cancel();
-int progress();
-void ready();
 } // namespace checkpoint

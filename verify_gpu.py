@@ -94,6 +94,83 @@ def check_environments(root, field, characters):
             f"Missing pier texture changes at {field}")
 
 
+def check_hd2d(root, exe, state, scene):
+    # Same held field for every combination. Check original Scale2x
+    # decisions as well as the direct output path and the native HUD.
+    field, scale, filter_id, controls = {
+        "port": (1979,4,0,"1970:"),
+        "counter": (24892,2,0,"24890:"),
+        "street": (35377,2,2,"35367:"),
+        "crew": (3082,2,0,"3010:PAD_A,3023:"),
+    }[scene]
+    out=root/("hd2d-"+scene)
+    out.mkdir()
+    shutil.copyfile(state,out/"state-1.dss")
+    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
+        f"internal_resolution={scale}\nfilter={filter_id}\nmotion_rate=1\ntrue_transparency=1\nhd_dialogue=1\n")
+    env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_HD2D="1")
+    if scene!="crew":env["DS_TEST_SLIDERS"]="1"
+    with (out/"test.log").open("wb") as log:
+        subprocess.run([exe,"--out",out,"--restore-slot","1","--input",controls,
+                        "--vblanks",str(field+4),"--shot",str(field)],
+                       check=True,stdout=log,stderr=log,timeout=60,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+    def picture(name):
+        return out/f"{name}-{field}.png"
+    def digest(name):
+        return hashlib.sha256(picture(name).read_bytes()).digest()
+    original=digest("gpu")
+    require(original==digest("zero")==digest("back"),f"Zero or Off changed the held {scene} picture")
+    require(digest("custom")==digest("full") and len({original,digest("light"),digest("full")})==3,
+            f"Unexpected HD-2D preset at {scene}")
+    if scene in ("street","counter"):
+        require(digest("hd2d_focus")==original,"Outdoor focus leaked into a fight or indoor scene")
+        require(digest("hd2d_lights") not in {original,digest("hd2d_bloom")},
+                f"Missing local light sources in {scene}")
+    if scene=="port":
+        channels=["shading","rim","contact","occlusion","bloom","haze","tone","focus","vignette"]
+        require(len({original,*(digest("hd2d_"+k) for k in channels)})==1+len(channels),
+                "Missing or duplicate HD-2D control")
+        # Water shows through gaps in the sprite. Use the rim-only pass
+        # to locate exposed character pixels, then sample the solid core,
+        # the near walkway and the distant island separately.
+        a,b,rim=(rows(picture(name),1712,960) for name in ("gpu","hd2d_focus","hd2d_rim"))
+        edge=[(y,k) for y in range(304,645) for k in range(770*3,956*3,3)
+              if a[y][k:k+3]!=rim[y][k:k+3]]
+        require(len(edge)>100 and all(a[y][k:k+3]==b[y][k:k+3] for y,k in edge),
+                "Distance blur touched Garian's silhouette")
+        for x,y,r,bottom in ((840,380,880,560),(815,540,912,595),(610,662,950,729)):
+            require(all(src[x*3:r*3]==dst[x*3:r*3] for src,dst in zip(a[y:bottom],b[y:bottom])),
+                    "Distance blur touched Garian or the near walkway")
+        require(sum(src[200*3:600*3]!=dst[200*3:600*3] for src,dst in zip(a[90:200],b[90:200]))>90,
+                "Distant island stayed in focus")
+        require(digest("hd2d_lights")==original,"Unexpected spill in an unlit area")
+        # Replacing the hard oval brightens its old edge while the
+        # feathered footprint darkens the floor beyond that edge.
+        shadow=rows(picture("hd2d_contact"),1712,960)
+        delta=[v-u for src,dst in zip(a[570:650],shadow[570:650])
+               for u,v in zip(src[750*3:960*3],dst[750*3:960*3])]
+        require(max(delta)>8 and min(delta)<-4,"Character shadow lost its feathered edge")
+    elif scene=="counter":
+        a,b=(rows(picture(name),856,480) for name in ("gpu","hd2d_lights"))
+        def spill(x,y,r,bottom,channel):
+            return sum(dst[k]-src[k] for src,dst in zip(a[y:bottom],b[y:bottom])
+                       for k in range(x*3+channel,r*3,3))/((r-x)*(bottom-y))
+        # The wall lamp is pink and the neon sign is blue. Check spill
+        # on the bartender and an unlit part of the floor as well.
+        require(spill(5,32,45,69,0)>12 and spill(590,36,740,98,2)>12 and
+                spill(563,171,597,200,2)>2 and spill(315,405,415,465,0)==0,
+                "Café lighting lost its colour, falloff or character receiver")
+    else:
+        size=scale*(2 if filter_id==2 else 1)
+        a,b=(rows(picture(name),428*size,240*size) for name in ("gpu","full"))
+        regions=([(260,104,336,180),(356,72,778,110),(950,74,1386,112),(1378,104,1448,184)]
+                 if scene=="street" else [(128,52,164,88),(208,316,641,431)])
+        for x,y,r,bottom in regions:
+            require(all(src[x*3:r*3]==dst[x*3:r*3] for src,dst in zip(a[y:bottom],b[y:bottom])),
+                    f"HD-2D changed a HUD or dialogue region at {scene}")
+    print(f"PASS. HD-2D presets, live preview and original pixels restored at {scene}.",flush=True)
+
+
 def check_port(root, exe, state):
     # Private J.Port field 1970 snapshot. These four fields share one
     # water texture and include a full step, its midpoint and a new step.
@@ -103,12 +180,12 @@ def check_port(root, exe, state):
         out.mkdir()
         shutil.copyfile(state, out/"state-1.dss")
         (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\n"
-            f"internal_resolution=4\nvsync=0\ncamera_distance={distance}\nmotion_rate={motion}\n"
-            f"hd_characters={int(characters)}\nhd_environments={int(scenery)}\n")
+            f"internal_resolution=4\nvsync=0\ncamera_distance={distance}\nmotion_rate={motion}\n")
         args = [exe,"--out",out,"--restore-slot","1","--vblanks","2013","--checkpoint-at","2011",
                 "--shot",",".join(map(str,fields)),"--input","1970:UP" if walk else "1970:"]
         env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy")
-        if scenery:env["DS_TEST_ENVIRONMENTS"]="1"
+        if characters:env["DS_TEST_FILTER_ACTORS"]="1"
+        if scenery:env.update(DS_TEST_ENVIRONMENTS="1",DS_TEST_FILTER_WORLD="1")
         elif characters:env["DS_TEST_CHARACTERS"]="1"
         with (out/"test.log").open("wb") as log:
             subprocess.run(args, check=True, stdout=log, stderr=log, timeout=60,
@@ -145,7 +222,7 @@ def check_port(root, exe, state):
     for folder in ("near","original","characters","scenery","both"):
         require((root/folder/"state-1.dss").read_bytes()==(root/"walk"/"state-1.dss").read_bytes(),
                 f"{folder} presentation changed gameplay")
-    print("PASS. J.Port water, independent character and scenery toggles, camera distance and snapshots.")
+    print("PASS. J.Port water, experimental filter comparisons, camera distance and snapshots.")
 
 
 def check_texture_motion(folder):
@@ -191,12 +268,11 @@ def check_bridge(root, exe, state):
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
         (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
-            f"aspect={aspect}\ninternal_resolution={4 if hd else 1}\nvsync=0\ncamera_distance={distance}\nmotion_rate=1\n"
-            f"hd_environments={int(hd)}\n")
+            f"aspect={aspect}\ninternal_resolution={4 if hd else 1}\nvsync=0\ncamera_distance={distance}\nmotion_rate=1\n")
         args = [exe,"--out",out,"--restore-slot","1","--vblanks","2041","--checkpoint-at","2039",
                 "--shot",",".join(map(str,fields)),"--input","1932:UP,2000:LEFT"]
         env=dict(os.environ,DS_TEST_WINDOW="1",DS_MOTION_TRACE="1",SDL_AUDIO_DRIVER="dummy")
-        if hd:env["DS_TEST_ENVIRONMENTS"]="1"
+        if hd:env.update(DS_TEST_ENVIRONMENTS="1",DS_TEST_FILTER_WORLD="1")
         with (out/"test.log").open("wb") as log:
             subprocess.run(args, check=True, stdout=log, stderr=log, timeout=60,
                            env=env,
@@ -496,10 +572,16 @@ def check_crossing_frames(out,fields):
 def check_dialogue(root, exe, states):
     # Use the ship snapshots produced by verify_actions. Test the paused
     # switch in both directions and compare against a separate process.
-    for name, keys, fields, blank, scale in [
+    cases=[
         ("crew", "3010:PAD_A,3023:", (3018,3032,3082,3180), 3018, 4),
         ("offer", "1712:,1820:RIGHT,1834:,1910:PAD_A,1920:", (1726,1810,1840,1920,1990), 1920, 0)
-    ]:
+    ]
+    # Optional private field 1938 state at Kaiser's report. This prompt
+    # uses a shorter cursor. Exercise both blink phases on both labels.
+    if (states/"kaiser/state-1.dss").is_file():
+        cases.append(("kaiser","1942:PAD_A,1950:,2115:RIGHT,2125:",
+                      (2050,2088,2114,2132,2168,2192),None,2))
+    for name, keys, fields, blank, scale in cases:
         paths=[]
         for hd in (0,1):
             out=root/f"dialogue-{name}-{hd}"
@@ -525,10 +607,18 @@ def check_dialogue(root, exe, states):
             before,after=(rows(p/f"text-{n}.png",width,960) for p in paths)
             require((before==after)==(n==blank),f"Incorrect dialogue visibility at {n}")
             require(before[:592]==after[:592] and before[880:]==after[880:],f"Font changed the scene at {n}")
-            if n in (1810,1840):
-                left=(97 if n==1810 else 209)*4*3
-                require(all(a[left:left+13*4*3]==b[left:left+13*4*3] for a,b in zip(before[800:864],after[800:864]))
-                        and before[800:864]!=after[800:864],f"Choice cursor or labels at {n}")
+            if n in (1810,1840) or name=="kaiser":
+                margin=38 if scale else 0
+                top=768 if name=="kaiser" else 800
+                for x in (97,209):
+                    left=(x+margin)*4*3
+                    require(all(a[left:left+13*4*3]==b[left:left+13*4*3]
+                                for a,b in zip(before[top:top+32],after[top:top+32])),
+                            f"Choice cursor changed at {n}")
+                    label=left+16*4*3
+                    require(any(a[label:label+16*4*3]!=b[label:label+16*4*3]
+                                for a,b in zip(before[top:top+32],after[top:top+32])),
+                            f"Choice label reverted to native at {n}")
     print("PASS. Dialogue reveal, choice cursor, panel close, live preview and unchanged saves on GPU and software.")
 
 
@@ -540,6 +630,7 @@ def main():
     parser.add_argument("--port-state",type=Path,help="Run just the J.Port check with a private US field 1970 state")
     parser.add_argument("--bridge-state",type=Path,help="Run the bird bridge check with a private US field 1932 state")
     parser.add_argument("--gate-state",type=Path,help="Check the gate floor with a private US field 22708 state")
+    parser.add_argument("--counter-state",type=Path,help="Check café lights using a private US counter checkpoint")
     parser.add_argument("--basin-state",type=Path,help="Check the basin with a private US field 45525 state")
     parser.add_argument("--bed-state",type=Path,help="Check the wall cabinet with a private US field 52729 state")
     parser.add_argument("--arch-state",type=Path,help="Jump at the doorway with a private US field 55011 state")
@@ -556,6 +647,7 @@ def main():
     exe = compile_pc.PC/"DarkSavior.exe"
     shutil.copy2("PC/disc.txt", compile_pc.PC)
     if args.dialogue_states:
+        check_hd2d(root,exe,args.dialogue_states/"crew"/"state-1.dss","crew")
         check_dialogue(root,exe,args.dialogue_states)
     if args.crossing_state:
         check_crossing(root,exe,args.crossing_state)
@@ -566,6 +658,8 @@ def main():
     if args.gate_state:
         check_gate(root,exe,args.gate_state)
         check_cafe(root,exe,args.gate_state)
+    if args.counter_state:
+        check_hd2d(root,exe,args.counter_state,"counter")
     if args.basin_state:
         check_basin(root,exe,args.basin_state)
     if args.bed_state:
@@ -575,8 +669,10 @@ def main():
     if args.log_state:
         check_logs(root,exe,args.log_state)
     if args.street_state:
+        check_hd2d(root,exe,args.street_state,"street")
         check_street(root,exe,args.street_state)
     if args.port_state:
+        check_hd2d(root,exe,args.port_state,"port")
         check_port(root,exe,args.port_state)
     if args.backgrounds:
         check_planes(root,exe)
@@ -590,15 +686,12 @@ def main():
              alpha=False, demo=False, hd=False, original=False):
         out = root/name
         out.mkdir()
-        # At 1x the optional depth and crossing fixes still correct some
-        # of the Saturn pixels. Request the original scene for parity checks.
-        baseline=("scenery_depth=0\nmap_crossings=0\ncontinuous_water=0\nsmooth_backgrounds=0\n"
-                  if original else "")
+        # Only the private GPU host can disable automatic corrections.
+        baseline="map_crossings=0\nsmooth_backgrounds=0\n" if original else ""
         (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
             f"aspect={5 if scale else 2}\ninternal_resolution={scale}\nvsync=0\n"
             f"camera_distance={2 if scale and (paced or compare or (alpha and motion)) else 0}\n"
-            f"motion_rate={motion}\ntrue_transparency={int(alpha or (paced and scale > 0))}\n"
-            f"hd_characters={int(hd)}\nhd_environments={int(hd)}\n"+baseline)
+            f"motion_rate={motion}\ntrue_transparency={int(alpha or (paced and scale > 0))}\n"+baseline)
         args = [exe, "--out", out, "--vblanks", str(limit), "--scale", "6"]
         if shots:
             args.extend(["--shot", ",".join(map(str, shots))])
@@ -608,6 +701,10 @@ def main():
         elif not demo:
             args.extend(["--input", SHIP, "--checkpoint-at", str(seed)])
         env = dict(os.environ, DS_TEST_WINDOW="1", SDL_AUDIO_DRIVER="dummy")
+        if hd:
+            env.update(DS_TEST_FILTER_ACTORS="1",DS_TEST_FILTER_WORLD="1")
+        if original:
+            env.update(DS_TEST_ORIGINAL_DEPTH="1",DS_TEST_LOCAL_WATER="1")
         if name=="detail":
             env["DS_TEST_DISTANCE"]="1"
         if paced:

@@ -23,8 +23,10 @@ struct Quad {
     unsigned overlap=0; // Actor bit, or mask of actors reversing order with this face.
     std::array<float,4> inverse{}; // 1/Z at each corner of an opaque world face
     unsigned replacement=0; // GPU-only offset into the local texture pack
+    unsigned lightFacing=32; // 0..63, neutral at 32. Independent of sprite Gouraud colours.
+    float receiver[3]{}; // Reciprocal distance as a function of pixel x,y for lighting only.
 };
-static_assert(sizeof(Quad)==120);
+static_assert(sizeof(Quad)==136);
 // The same actor can use a different cel every tick. Identify it by the
 // game object, and a model surface by the object and its face descriptor.
 struct Anchor {
@@ -35,9 +37,15 @@ struct Anchor {
     int16_t lid=-1; // Command for the cutout top above this platform side.
     std::array<uint16_t,4> depth{};
     uint32_t placement=0;
+    bool backdrop=false;
 };
 using Travel=std::array<Point,4>;
 enum class Water { Local, Native, Aligned, Swamp };
+struct Fixture {
+    int x,y,z;
+    float radius,r,g,b,glow;
+    int alongX=0,alongZ=0; // Half-vector of a strip or neon tube, zero for a bulb.
+};
 struct Scene {
     std::vector<Quad> commands;
     std::vector<Anchor> anchors;
@@ -51,6 +59,9 @@ struct Scene {
     std::array<int,3> shift{};
     std::array<int32_t,9> basis{};
     int focal=0;
+    uint16_t focusDepth=0; // Player's projected distance on this drawing list.
+    bool outdoors=false;
+    std::vector<Fixture> lights;
     int neighbour=-1,correction=0;
     uint8_t period=0;
     bool world=false,exploring=false;

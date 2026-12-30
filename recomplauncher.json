@@ -37,7 +37,7 @@
     "player": [{ "path": "{data}/PC" }]
   },
   "actions": [
-    { "id": "textures", "label": "Open texture packs", "open": "mods" },
+    { "id": "textures", "label": "Open Textures folder", "open": "mods" },
     { "id": "player", "label": "Open player folder", "open": "player" }
   ],
   "config": [
@@ -69,7 +69,7 @@
     },
     {
       "id": "resolution", "group": "Video", "label": "Internal resolution",
-      "help": "GPU modes use Direct3D 11. Widescreen or HD options can raise the minimum resolution.",
+      "help": "Widescreen, HD-2D and texture packs use Direct3D 11 at GPU 1× or higher.",
       "defaults": { "Video/internal_resolution": "0" },
       "choices": [
         { "label": "Software 1×", "set": { "Video/internal_resolution": "0" } },
@@ -77,6 +77,17 @@
         { "label": "GPU 2×", "set": { "Video/internal_resolution": "2" } },
         { "label": "GPU 3×", "set": { "Video/internal_resolution": "3" } },
         { "label": "GPU 4×", "set": { "Video/internal_resolution": "4" } }
+      ]
+    },
+    {
+      "id": "hd2d", "group": "Video", "label": "HD-2D",
+      "help": "Light and Full add scene lighting. Choose Custom to tune individual effects in F1 under Video.",
+      "defaults": { "Video/hd2d": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Video/hd2d": "0" } },
+        { "label": "Light", "set": { "Video/hd2d": "1" } },
+        { "label": "Full", "set": { "Video/hd2d": "2" } },
+        { "label": "Custom", "set": { "Video/hd2d": "3" } }
       ]
     },
     {
@@ -94,6 +105,15 @@
       "choices": [
         { "label": "Play", "set": { "Game/skip_intro": "0" } },
         { "label": "Skip", "set": { "Game/skip_intro": "1" } }
+      ]
+    },
+    {
+      "id": "pause_on_load", "group": "Save / Load", "label": "Pause after loading",
+      "help": "Wait for A, Space, Enter or a click after loading a save state.",
+      "defaults": { "Saves/pause_on_load": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Saves/pause_on_load": "0" } },
+        { "label": "On", "set": { "Saves/pause_on_load": "1" } }
       ]
     },
     {

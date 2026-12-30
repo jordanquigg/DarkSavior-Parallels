@@ -1,5 +1,5 @@
-// A slot is a versioned machine snapshot. Load into a fresh process so bad
-// files can be rejected without touching the running game or in-game saves.
+// A slot is a versioned machine snapshot. Only guest state changes during
+// a restore. The mounted disc, host resources and save bank stay live.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <SDL3/SDL.h>
@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <ctime>
 #include <fstream>
+#include <optional>
 #include <vector>
 #include <cstring>
 
@@ -21,6 +22,7 @@ namespace checkpoint {
 int slot = 1;
 int requested_profile=-1;
 static int active_profile=0;
+static void forget_undo();
 static std::string location(int index) {
     if (!index) return g_cfg.out;
     return g_cfg.out+"/profile-"+std::to_string(index+1);
@@ -36,13 +38,13 @@ bool select_profile(int index) {
     // This is only called at boot and from the idle title screen, before
     // the game reads its files. Never carry cached BUP data across banks.
     if (!ds_release_bank()) return false;
+    forget_undo();
     active_profile=index;
     return true;
 }
 uint64_t save_at;
-bool loading, just_loaded, from_menu, skip_movie, load_backup;
-std::string channel;
-std::string executable;
+bool loading, just_loaded, skip_movie;
+Source source=Source::Slot;
 int64_t epoch;
 namespace {
 constexpr uint32_t version=5, usaRevision=0x131030C6;
@@ -142,47 +144,32 @@ void transfer(snapshot::Archive& a, uint32_t format) {
     sound(a);
     scsp(a);
     if (format>=3) actions::state(a);
+    else if (a.reading) actions::reset();
+    if (a.reading) stair_camera::reset();
     if (format>=4) stair_camera::state(a,format);
     require(sat_vblanks()>0 && a.pos==a.bytes.size());
 }
 
-// Only graphics and disc setup can overlap the confirmation prompt.
-// The parent changes waiting to zero on confirmation. Until that point
-// the child must not read the slot, open a save bank or show its window.
-constexpr LONG done=1001, aborted=-1, waiting=-3;
-volatile LONG* status;
-HANDLE mapping;
-SDL_Process* worker;
-Uint64 requested;
-struct Preparation {
-    int number=0,profile=0;
-    bool backup=false;
-    Uint64 deadline=0;
-} prepared;
-bool connect(bool owner) {
-    std::string name="Local\\DarkSaviorState-"+channel;
-    mapping=owner ? CreateFileMappingA(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(LONG),name.c_str())
-                  : OpenFileMappingA(FILE_MAP_WRITE,FALSE,name.c_str());
-    if (!mapping) return false;
-    if(owner && GetLastError()==ERROR_ALREADY_EXISTS){
-        CloseHandle(mapping);
-        mapping=nullptr;
-        return false;
-    }
-    status=static_cast<LONG*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(LONG)));
-    if (!status) { CloseHandle(mapping); mapping=nullptr; return false; }
-    return true;
+// Capture while the live call chain still exists. The same representation
+// serves disk saves, one-step undo, and recovery from a bad device record.
+void capture(StateFile& file) {
+    file.bytes.reserve(6*1024*1024);
+    snapshot::Archive a{file.bytes,false};
+    const uint32_t format=stair_camera::active() ? version : 3;
+    transfer(a,format);
+    file.h=Header{0,"DSSNAP",format,usaRevision,cdrom_leadout(),uint32_t(a.pos),uint32_t(a.frame_offset)};
 }
-void disconnect() {
-    if (status) UnmapViewOfFile(const_cast<LONG*>(status));
-    if (mapping) CloseHandle(mapping);
-    status=nullptr;
-    mapping=nullptr;
-    if (worker) SDL_DestroyProcess(worker);
-    worker=nullptr;
-    prepared={};
-}
+
+struct Load {
+    StateFile target, previous;
+    Uint64 start;
+};
+std::optional<Load> pending;
+std::optional<StateFile> undo;
 } // namespace
+
+static void forget_undo() { undo.reset(); }
+bool can_undo() { return undo.has_value(); }
 
 Preview inspect(int number,bool backup) {
     Preview out;
@@ -206,47 +193,24 @@ Preview inspect(int number,bool backup) {
     return out;
 }
 
-bool join_request(){
-    return loading && connect(false) && InterlockedCompareExchange(status,0,0)!=aborted;
-}
-
-bool await_confirmation(){
-    if(!from_menu)return true;
-    if(!status)return false;
-    const Uint64 deadline=SDL_GetTicks()+4000;
-    while(InterlockedCompareExchange(status,0,0)==waiting){
-        if(SDL_GetTicks()>=deadline){
-            // A parent may have exited or moved to a different selection.
-            if(InterlockedCompareExchange(status,aborted,waiting)==waiting)return false;
-            break;
-        }
-        SDL_Delay(2);
-    }
-    return InterlockedCompareExchange(status,0,0)==0 &&
-           select_profile(settings::opt[settings::SaveProfile]);
-}
-
 bool begin() {
     if(requested_profile>=0)settings::opt[settings::SaveProfile]=requested_profile;
-    if(!from_menu && !select_profile(settings::opt[settings::SaveProfile])){
+    if(!select_profile(settings::opt[settings::SaveProfile])){
         sat_note("Cannot open the selected save profile");
         return false;
     }
     if (!epoch) epoch=int64_t(std::time(nullptr));
     skip_movie=settings::opt[settings::Skip];
-    return !loading || (!g_cfg.realtime && (!from_menu || status));
+    return !loading || !g_cfg.realtime;
 }
 
 bool save() {
     if (loading || !sat_vblanks() || g_cfg.realtime) return false;
     try {
-        std::vector<uint8_t> data;
-        data.reserve(8*1024*1024);
-        snapshot::Archive a{data,false};
-        // Only a step in progress needs camera data.
-        const uint32_t format=stair_camera::active() ? version : 3;
-        transfer(a,format);
-        Header h{0,"DSSNAP",format,usaRevision,cdrom_leadout(),uint32_t(data.size()),uint32_t(a.frame_offset)};
+        StateFile image;
+        capture(image);
+        auto& h=image.h;
+        auto& data=image.bytes;
         h.checksum=checksum(h,data);
         const std::string dest=path(slot), temp=dest+".tmp", previous=path(slot,true);
         const auto status=StateFile{}.read(dest);
@@ -274,17 +238,42 @@ bool save() {
     }
 }
 
-bool restore() {
-    using snapshot::require;
+// F9 and the state menu run on the master at the same boundary as save().
+// Reject file errors here, before unwinding either CPU. No slot is touched
+// until confirmation and the exact bytes checked here are the ones applied.
+bool request(Source target) {
+    if (loading || g_cfg.realtime || !sat_vblanks() || target==Source::Recovery) return false;
     try {
-        // Only startup in the new process enters this path. Validate the full
-        // file before decoding any CPU or device, then rebuild the call chain.
-        StateFile file;
-        require(file.read(path(slot,load_backup))==Status::Ready);
+        Load next;
+        next.start=SDL_GetTicksNS();
+        if (target==Source::Undo) {
+            if (!undo) return false;
+        } else if (next.target.read(path(slot,target==Source::Backup))!=Status::Ready) {
+            return false;
+        }
+        capture(next.previous);
+        pending.emplace(std::move(next));
+        source=target;
+        loading=true;
+        return true;
+    } catch (const std::exception& e) {
+        sat_note("Cannot prepare state load: %s",e.what());
+        return false;
+    }
+}
+
+// Only the outer dispatch loop may install CPU stacks. Until the restored
+// master reaches the saved video boundary, keep the previous image intact.
+bool restore() {
+    try {
+        StateFile disk;
+        if (!pending) snapshot::require(disk.read(path(slot,source==Source::Backup))==Status::Ready);
+        auto& file=!pending ? disk : source==Source::Recovery ? pending->previous :
+                   source==Source::Undo ? *undo : pending->target;
+        resume::next[0]=resume::next[1]=nullptr;
         snapshot::Archive a{file.bytes,true};
         transfer(a,file.h.format);
-        require(!file.h.frame || file.h.frame==a.frame_offset);
-        if (status && InterlockedCompareExchange(status,1000,0)!=0) return false;
+        snapshot::require(!file.h.frame || file.h.frame==a.frame_offset);
         sat_note("Snapshot restored directly at field %llu (%u bytes)",sat_vblanks(),file.h.size);
         return true;
     } catch (const std::exception& e) {
@@ -293,90 +282,23 @@ bool restore() {
     }
 }
 
+bool recover() {
+    if (!pending || source==Source::Recovery) return false;
+    source=Source::Recovery;
+    sat_note("Restoring previous game after rejected load");
+    return restore();
+}
+
 void loaded() {
+    if (pending) {
+        if (source==Source::Undo) undo.reset();
+        else if (source!=Source::Recovery) undo.emplace(std::move(pending->previous));
+        const auto start=pending->start;
+        pending.reset();
+        sat_note("In-place restore reached saved frame in %.2f ms",double(SDL_GetTicksNS()-start)/1e6);
+    }
     loading=false;
-    just_loaded=true;
+    just_loaded=!g_cfg.headless;
     sat_note("Snapshot resumed at field %llu",sat_vblanks());
-}
-
-static bool launch(int target,bool backup,bool early) {
-    if (g_cfg.realtime || worker || target<1 || target>3 ||
-        GetFileAttributesA(path(target,backup).c_str())==INVALID_FILE_ATTRIBUTES)return false;
-    channel=std::to_string(GetCurrentProcessId())+"-"+std::to_string(SDL_GetTicksNS());
-    if (!connect(true)) return false;
-    InterlockedExchange(status,early?waiting:0);
-    // Resume in the same build even when two players share a saves folder.
-    auto number=std::to_string(target), scale=std::to_string(g_cfg.scale);
-    auto profile=std::to_string(active_profile+1);
-    std::vector<const char*> args{executable.c_str(),"--cue",g_cfg.cue.c_str(),backup ? "--restore-backup" : "--restore-slot",number.c_str(),
-                                  "--checkpoint-channel",channel.c_str(),"--restore-profile",profile.c_str(),"--scale",scale.c_str()};
-    if (g_cfg.out!="saves") args.insert(args.end(),{"--out",g_cfg.out.c_str()});
-    args.push_back(nullptr);
-    worker=SDL_CreateProcess(args.data(),false);
-    if (!worker) { disconnect(); return false; }
-    if(early)prepared={target,active_profile,backup,SDL_GetTicks()+3500};
-    return true;
-}
-
-void discard_preparation(){
-    if(!prepared.number)return;
-    InterlockedCompareExchange(status,aborted,waiting);
-    disconnect();
-}
-
-void expire_preparation(){
-    if(prepared.number && SDL_GetTicks()>=prepared.deadline)discard_preparation();
-}
-
-void prepare(int number,bool backup){
-    discard_preparation();
-    launch(number,backup,true);
-}
-
-bool request(bool backup) {
-    requested=SDL_GetTicksNS();
-    expire_preparation();
-    if(prepared.number){
-        int code;
-        if(prepared.number==slot && prepared.profile==active_profile && prepared.backup==backup &&
-           !SDL_WaitProcess(worker,false,&code) && InterlockedCompareExchange(status,0,waiting)==waiting){
-            prepared={};
-            sat_note("Confirmed prepared state load");
-            return true;
-        }
-        discard_preparation();
-    }
-    return launch(slot,backup,false);
-}
-
-void cancel() {
-    if (!status) return;
-    LONG old;
-    do { old=InterlockedCompareExchange(status,0,0); }
-    while (old!=done && InterlockedCompareExchange(status,aborted,old)!=old);
-}
-
-int progress() {
-    if (!worker) return -1;
-    LONG value=InterlockedCompareExchange(status,0,0);
-    if (value==done) {
-        sat_note("State handoff ready in %.1f ms",double(SDL_GetTicksNS()-requested)/1e6);
-        disconnect();
-        return done;
-    }
-    int code=0;
-    if (SDL_WaitProcess(worker,false,&code)) {
-        disconnect();
-        return value==aborted ? -2 : -1;
-    }
-    return std::max(0L,value);
-}
-
-void ready() {
-    just_loaded=false;
-    if (status) {
-        if (InterlockedCompareExchange(status,done,1000)!=1000) std::_Exit(4);
-        disconnect();
-    }
 }
 } // namespace checkpoint

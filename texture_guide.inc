@@ -1,7 +1,7 @@
-// Only the Inspect option writes a guide next to an F12 image. The file
+// Shift+F12 writes a guide next to the displayed image. The file
 // contains generated IDs and positions. It reads no game or pack files.
 bool inspect_textures(const std::string& directory,uint64_t field,SDL_FRect area,int w,int h){
-    if(!device || device->pack.mode!=2 || device->pack.visible.empty() || !device->lastScale)return false;
+    if(!device || device->pack.visible.empty() || !device->lastScale)return false;
     auto frame=std::to_string(field);
     std::ofstream out(directory+"/textures-"+frame+".html",std::ios::binary);
     if(!out)return false;

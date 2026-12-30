@@ -20,23 +20,15 @@ Keep the CUE and both original BIN files together. A CUE describes where the tra
 
 Use Tab, Shift+Tab, Q/E or the controller bumpers to change tabs. Move and adjust with arrows, D-pad or left stick. Confirm with Enter, Z or the bottom face button. The mouse can select tabs, change values and drag sliders. Reset tab asks for confirmation. Resume or close the menu to save changes to `PC/settings.ini`. Quick changes with F6, F10 and F11 also persist.
 
-Long option lists scroll with the mouse wheel or draggable scrollbar. Use Page Up/Down to move a page, Home/End to jump to either end or hold Up/Down on the keyboard, D-pad or left stick. The focused row stays visible.
+The window and tab strip stay in place as you change tabs. Long option lists scroll with the mouse wheel or draggable scrollbar. Use Page Up/Down to move a page, Home/End to jump to either end or hold Up/Down on the keyboard, D-pad or left stick. The focused row stays visible.
 
-- **Game** includes startup style, movie skip, automatic pause, screenshot format, save profiles, quick slot and preparation for faster loads.
+- **Game** includes startup style, movie skip, automatic pause and screenshot format.
 - **Video** includes windowed and fullscreen modes, original NTSC borders, 4:3, square pixels, integer scaling, stretch, 16:9, 21:9 and 32:9. Stretch changes proportions. Filters include Sharp, Smooth and Scale2x. Adjust brightness and scanlines, then hold Space or the upper face button to preview the picture. Scanlines require room for two display rows per source row. Vertical sync defaults to off. The US video clock runs at 59.94 Hz. The ship and F-Bilan normally update the 3D scene every other field, about 30 times per second.
 - **Audio** has master and CD volume, stereo or mono output, mute and mute while inactive. The CD slider controls the separate disc track. The console mixes other music and effects together.
 - **Controls** has independent keyboard and controller presets, two bindings per action and the controller stick dead zone.
-- **Save / Load** shows all three slots, timestamps and backup previews.
+- **Save / Load** shows all three slots, timestamps, backup previews, the quick slot setting, pause after loading and the active save profile.
 
 **F1 → Video → Stair camera smoothing** has three levels. **Full** is the default and spreads the camera rise across the width of a step. **Normal** reaches the new height sooner. **Off** keeps the original camera. Jumps, falls, descending stairs and manual camera control keep their original response. The old On setting maps to Full. The player ignores the retired frame interpolation setting and drops it the next time it writes settings.
-
-### HD characters and environments
-
-**F1 → Video** has two independent texture filters. Both start off. Try **GPU 4x** with **Sharp**. Hold **Space** or the **top face button** in Video to see the paused scene, release to change one switch and preview it again. Enabling either filter selects at least GPU 2x. Selecting either 1x mode turns both off.
-
-**HD characters** follows the original animation. It uses neighbouring colours from each character cel to smooth diagonal edges before lighting and compositing. It applies to compatible actor sprites in 3D scenes, including Garian, Jack and the guards in Jailer’s Port. Some very small details can appear rounder.
-
-**HD environments** smooths the original textures on 3D surfaces, including the pier, the striped bridge railings and the brick building at Jailer’s Port. It tracks the angle of each surface to keep detail stable in motion. Distant and steeply angled textures can look softer. The animated water plane, shadows, mesh effects, HUD, portraits and dialogue keep their existing rendering. Both filters use the artwork from your disc and leave native screenshots and save states alone.
 
 ### HD dialogue font
 
@@ -54,9 +46,36 @@ The US release usually prepares a 3D scene every two refreshes. On the second re
 
 The extra poses are limited to compatible 3D draws. Movies, menus, text, cuts, newly visible objects and the first picture after a load can keep their original cadence. A stationary scene can look identical across several refreshes. F12 in **As displayed** mode captures the rendered picture. Save states retain the original game frame.
 
-### Custom textures
+### HD-2D
 
-**F1 → Video → Custom textures** starts **Off**. Select **Inspect** and press **F12** during gameplay. Open the new `PC/saves/textures-N.html` beside `display-N.png`. Click a character or surface to copy the replacement filename. Repeated clicks cycle through overlapping faces. Put matching PNGs in `PC/Textures` beside the player. Switch Off and back to **On** to reload the folder. See [the pack guide](TexturePacks.txt) for sizes, orientation, transparency and per-file filtering.
+Go to **F1 → Video → HD-2D** in a 3D scene. Hold **Space** or **Y** to hide the menu. While holding, use **Left / Right** or the D-pad to compare presets on exactly the same frame. Release to return to the menu with your selection.
+
+- **Off** is the default. It bypasses the lighting passes and leaves the other video settings alone.
+- **Light** adds soft character shadows, gentle local light and a little outdoor depth of field.
+- **Full** uses the previous Light preset's shadows, colour and glow, with outdoor depth of field raised from 40% to 50%. An existing selection of the old Light preset moves to Full once. Both presets leave vignette off.
+- **Custom** opens ten sliders. A new mix starts at Full. You can adjust the selected slider while holding preview. Switching presets remembers your mix, including values from older builds. **Reset tab** restores all Video defaults, including the mix.
+
+**Soft shadows** replaces the game's character shadow with a dark centre and feathered edges. It follows the original shadow's position and size. Set it to zero to use the original artwork.
+
+**Local lights** controls halos and the coloured light falling on nearby characters and surfaces. The builder recognises selected artwork on your disc, including ship lamps, torch brackets, neon signs, blue floor strips, luminous windows, ice and lava. Matching fixtures carry their lights across rooms. **Bloom** adds a more general glow to bright scenery.
+
+For a softer background with the same lamp glow as Full, choose **Custom**. Set **Local lights** to **45%** and **Bloom** to **15%**, then raise **Outdoor depth of field** above **50%**. An existing Custom mix keeps its saved slider values.
+
+**Outdoor depth of field** follows Garian's distance in recognised outdoor exploration scenes. It keeps characters, nearby platforms, interiors and fights in focus. **Distance haze** fades distant scenery. Both need a reliable player depth.
+
+**Soft lighting** follows character height and the angle of scenery. **Rim light** catches edges inside a sprite. **Ambient occlusion** shades creases between surfaces. **Colour grading** warms highlights and cools shadows. **Vignette** shades the corners. The dialogue font, texture packs and HD-2D are independent.
+
+Selecting an active preset enables at least GPU 1x. If you were using software rendering, resume briefly to get a new GPU scene. Choosing Software 1x turns HD-2D off and keeps your mix.
+
+### Texture packs
+
+**F1 → Video → Use texture pack** loads optional replacement artwork. Leave it off to use the artwork from your disc. The player includes no replacement PNGs.
+
+1. Highlight **Use texture pack** and click **Open folder**, press **O** or use controller **X**.
+2. Put the pack's PNGs directly into the `Textures` folder that opens.
+3. Return to the game and turn the setting on. The row shows how many PNGs loaded. If it was already on, returning from **Open folder** reloads the files. Switching off and on also reloads them.
+
+**Making a pack** is separate. Press **Shift+F12** in a GPU-rendered scene with or without a pack. Open `PC/saves/textures-N.html` beside `display-N.png`. Click an actor or surface to find its filename. Repeated clicks cycle through overlapping faces. See [the pack guide](TexturePacks.txt) for image sizes, orientation and transparency. Earlier **Inspect** settings migrate to **On**. **F12** alone follows your screenshot setting.
 
 The renderer identifies compatible RGB palette sprites and 3D surfaces by class, size, unflipped texture bytes and the palette entries they use. Mirroring and relocation keep the same identifier. Animated frames and palette variants can have separate identifiers. The guide shows projected bounds and can include hidden surfaces. Movies, HUD, background planes and text use separate paths. No replacements are included.
 
@@ -76,36 +95,36 @@ For wider displays choose **Ultrawide 21:9** or **Ultrawide 32:9**. The 21:9 opt
 
 Widescreen adds 38 source pixels per side. Camera distance widens the field of view by projecting scenery, sprites and shadows at the selected scale. It also recovers surfaces above and below the original frame. When the game culls a static model by its centre, the renderer checks whether any of its faces are still visible. This keeps the building by the bird bridge in view at Jailer’s Port. The game retains its camera position, movement, timing and visibility checks. Combat keeps its original distance. The HUD and text stay at their normal size. A higher resolution cannot add detail to the source textures. Other rooms and moving objects may still show gaps or pop-in.
 
-Four independent switches in **F1 → Video** start on. Resume play to see their effect. Software rendering keeps the original behaviour.
+Two GPU options in **F1 → Video** start on. Resume play to see their effect. Software rendering keeps the original behaviour.
 
 - **Connected scenery** aligns paired exits using common objects on both sides. At 60 FPS the renderer follows shared surfaces across the change in room coordinates. On the swamp bridge you can see the far bank, bird and logs before stepping off the current map. The bird borrows the companion's flying pose and the logs use their starting or last visible positions. Their animation can shift as the game takes over. Doors, collision and story events keep their usual timing.
-- **Continuous water** keeps the water surface aligned at linked crossings, including the swamp and ship. This works even with Connected scenery off. Turn it off for the original water on those maps.
 - **Smooth backgrounds** handles other compatible repeating planes. Turn it off to restore the original samples in those scenes.
-- **Scenery depth fixes** checks opaque surfaces pixel by pixel and joins adjacent terrain. Equal depths retain the original ordering. The renderer checks the positions of characters and furniture separately. During combat, fighters remain visible through narrow posts. Irregular shapes and corners can still have sorting errors.
+
+The GPU automatically aligns water across linked maps, including the swamp and ship, even when **Connected scenery** is off. It also checks opaque surfaces pixel by pixel and joins adjacent terrain. Equal depths retain the original ordering. The renderer checks the positions of characters and furniture separately. During combat, fighters remain visible through narrow posts. Irregular shapes and corners can still have sorting errors.
 
 Moving platforms can consist of several stacked models. The GPU joins matching edges when two sections with the same footprint round one world unit apart. At higher resolutions it extends the upper wood texture underneath a cutout top to close small gaps at the rim. These adjustments leave platform physics, collision and the original saved picture unchanged.
 
-The GPU path requires Direct3D 11 feature level 11. The builder uses the Windows D3D shader compiler to embed the four compute shaders in the player. Loading a state reuses this bytecode. The player uses the native picture for movies, unsupported frames and the initial picture after loading a state. After enabling GPU mode, resume play to let the game supply a new scene. Select **Game → F12 screenshots → As displayed** to capture the enhanced image. Original screenshots and slot previews keep the Saturn frame. If GPU setup fails, the player returns to software rendering. Check the current run log for the selected renderer and resolution.
+The GPU path requires Direct3D 11 feature level 11. The builder uses the Windows D3D shader compiler to embed the compute shaders in the player. Loading a state reuses this bytecode. The player uses the native picture for movies, unsupported frames and the initial picture after loading a state. After enabling GPU mode, resume play to let the game supply a new scene. Select **Game → F12 screenshots → As displayed** to capture the enhanced image. Original screenshots and slot previews keep the Saturn frame. If GPU setup fails, the player returns to software rendering. Check the current run log for the selected renderer and resolution.
 
 ### Save profiles
 
-At **Press Start** or the **Start Game / Sound Test** menu, open **F1 → Game → Save profile** and use left or right. Switching is immediate there and locked during play. Press Enter or controller A, or click the name, to rename the current profile with the keyboard. Enter accepts and Esc cancels. Delete clears the name. A blank name restores the default label. Resetting the Game tab keeps the current profile and names.
+At **Press Start** or the **Start Game / Sound Test** menu, open **F1 → Save / Load → Save profile** and use left or right. Switching is immediate there and locked during play. Press Enter or controller A, or click the name, to rename the current profile with the keyboard. Enter accepts and Esc cancels. Delete clears the name. A blank name restores the default label. Resetting the Game tab keeps the current profile and names.
 
 Profile 1 uses the original `PC/saves` directory. Profiles 2–5 use separate folders such as `PC/saves/profile-2`. Each holds its own in-game files, three save states and automatic backups. Renaming a profile leaves the folder and files in place. The active profile appears on **Save / Load**. Controls, settings, the quick slot number and screenshots are shared.
 
 ### Save states
 
-**F1 → Save / Load** shows three slots. Each card uses the original game frame and the file's last-write time in your local time zone. Left and right change cards. Up and down select **Load state**, **Save here** or **Load backup**. Mouse clicks also work. Enter or controller A confirms. Repeat to approve a load or overwrite. Esc or B cancels. A completed save or selected load sets the quick slot.
+**F1 → Save / Load** shows three slots. Each card uses the original game frame and the file's last-write time in your local time zone. Left and right change cards. Up and down select **Load state**, **Save here** or **Load backup**. Mouse clicks also work. Enter or controller A confirms. Repeat to approve a load or overwrite. Esc or B cancels. A completed save or selected load sets the quick slot. To change the F5 and F9 target without saving or loading, select **Save state slot** below the cards and use Left or Right.
 
 The first overwrite of a valid slot keeps the previous state in `PC/saves/state-N.bak.dss`. Every later overwrite rotates this one backup. Highlight **Load backup** to see its picture and timestamp. Opening a backup leaves both files untouched. Saving afterward replaces the current state and moves that current state into the backup. A damaged file cannot displace a good backup. The player refuses to save over an incompatible or unreadable file.
 
-**F5** writes a snapshot to the selected slot, replacing its previous state. **F6** cycles through slots 1–3. Press **F9 twice** within 3.5 seconds to load. Esc cancels a pending load. After loading, press Space, Enter, the bottom face button or click to continue from the paused frame. F5 also works with the F1 menu open.
+**F5** writes a snapshot to the selected slot, replacing its previous state. **F6** cycles through slots 1–3. Press **F9 twice** within 3.5 seconds to load. Esc cancels a pending confirmation. F5 also works with the F1 menu open.
 
-**F1 → Game → Prepare state loads** starts on. The first F9 or the first confirmation of **Load state** or **Load backup** prepares a hidden window and checks the disc while you decide. Only confirmation starts the snapshot restore. A quick double press works immediately. A slower confirmation can hide more of the setup time. Cancelling, switching slots or changing settings discards the preparation. It expires after 3.5 seconds. You can still confirm an older menu prompt through a fresh load. Disable this option to defer setup until you confirm.
+**Play resumes immediately** after a confirmed load. Turn on **F1 → Save / Load → Pause after loading** to hold the saved frame until you press Space, Enter, the bottom face button or click. Release the button used for confirmation before pressing it again. The same setting applies to backups and undo. The usual **Pause when inactive** preference still applies if you switch windows.
 
-Keep `PC/saves/state-1.dss` through `state-3.dss` private. They contain machine memory, including game data. A fresh process validates the file and disc, restores the hardware and resumes the translated functions directly. The running game stays open until the new player reaches the saved frame. Loading skips the boot program and all earlier gameplay. The old `quick-*.dss` files are input recordings and are ignored by this loader.
+**F1 → Save / Load → Undo load** appears after a successful in-game load. From the top action, press Up twice to reach it, then confirm twice. It restores the position you left and discards play since the load. It does not write to any slot, backup or in-game save. This one recovery point lives in memory. Using it, changing save profiles or closing the game clears it. A subsequent successful load replaces it.
 
-During a restore the player prepares the hidden window and graphics device while reading the disc in batches. It still checks all 49,985 data sectors before accepting the snapshot. The outgoing player logs the time from the confirmed request to the replacement player reaching the saved frame as `State handoff ready`. This excludes the time spent waiting for confirmation or paused at the resume prompt.
+Keep `PC/saves/state-1.dss` through `state-3.dss` private. They contain machine memory, including game data. Loading restores the saved moment in the current window with the same controller, audio stream, graphics device and mounted disc. The player verifies the disc at launch and checks each snapshot before applying it. The old `quick-*.dss` input recordings are ignored.
 
 Save states require the same US disc layout and a compatible Windows x64 build. States from older regional builds are incompatible. The game's own save file is separate. This player reads snapshots from versions 2 through 5. It normally writes version 3 with the frame offset and current controller action. A save during an active stair correction uses version 5 to preserve the view of each surface. Earlier builds cannot read those mid-step saves. Loading keeps the current smoothing preference. An ISO without the audio track and a full CUE have different layouts. Snapshots require the normal virtual clock. In-game saves remain on disk independently. Loading a snapshot leaves them alone. A later in-game save can overwrite a slot as usual. Keep using the game's own saves for lasting progress, especially before updating the player.
 
@@ -113,7 +132,7 @@ Save states require the same US disc layout and a compatible Windows x64 build. 
 
 Use the game's save system. The regular player uses `PC/saves/backup.bin`. Back this up with the game closed, especially before testing new builds. A successful backup write replaces the previous file via a temporary file. The opening creates a slot before any progress has been saved. Reopening that slot has been tested. The local save state tests also reopen saves from Seabandits and J.Port. Saving and resuming every route still needs a playthrough.
 
-For a problem, keep `PC/last-run.log` (`PC/last-restore.log` after loading a state) and `PC/saves/hw-log.txt` before relaunching. Note the last room and input. Press F12 before leaving a visual glitch. If a damaged backup is reported, preserve the file for recovery. The game needs write access to the PC directory.
+For a problem, keep `PC/last-run.log` and `PC/saves/hw-log.txt` before relaunching. In-game loads stay in the same log. A player launched directly with `--restore-slot` or `--restore-backup` uses `PC/last-restore.log`. Note the last room and input. Press F12 before leaving a visual glitch. If a damaged backup is reported, preserve the file for recovery. The game needs write access to the PC directory.
 
 ## Build from your own disc
 
@@ -188,13 +207,15 @@ Run `python verify_stairs.py --ship-save PATH` with the Seabandits test save. It
 
 [translate.py](translate.py) adds resume points at calls, branch polls and the slave processor's timer waits. [resume.h](resume.h) tracks guest module IDs, function entries, instructions and latched branch destinations. The file contains no native return addresses. [resume.cpp](resume.cpp) resolves each frame against the current translation, with [resume_machine.inc](resume_machine.inc) handling interrupt delivery and CPU scheduling. A suspended read resumes inside the chip so the bus charges it only once.
 
-[state_devices.py](state_devices.py) writes device-specific serialization code into the build-local runtime. The player captures both CPUs, RAM, sound processor and mixer, video memory and current picture, disc buffers, interrupt controller, timers, active overlays and virtual clock. [checkpoint.cpp](checkpoint.cpp) checks the version, layout, length and checksum and commits through a temporary file. Host resources are recreated locally. The snapshot boundary is immediately after composing a field, before VBlank-IN delivery.
+[state_devices.py](state_devices.py) writes device-specific serialization code into the build-local runtime. The player captures both CPUs, RAM, sound processor and mixer, video memory and current picture, disc buffers, interrupt controller, timers, active overlays and virtual clock. [checkpoint.cpp](checkpoint.cpp) checks the version, layout, length and checksum and commits saves through a temporary file. The snapshot boundary is immediately after composing a field, before VBlank-IN delivery.
 
-**Load timing.** Run `python verify_menu.py --native --profiles --cancel-first --confirm-ms 300`. Compare with the same command plus `--no-preparation`. Change the delay to measure quick confirmation or add `--backup` for the previous state. The handoff timer starts at confirmation and stops when the next player signals that its restored frame is ready. It excludes time spent deciding, waiting for the monitor, and pressing Resume.
+On confirmation the player checks the requested file and captures the running machine in memory before unwinding the translated calls. The scheduler parks the second CPU, installs the saved device records and reconstructs the guest call chains. If decoding fails, it restores the previous machine. After a successful restore, that previous machine becomes the undo point. The host clears stale scene data and queued sound, resets frame pacing and suppresses held inputs until release.
+
+**Load timing.** Run `python verify_menu.py --native --profiles --cancel-first --confirm-ms 300`. Add `--backup --pause-on-load` for the F1 controller path. The log entry `In-place restore reached saved frame` measures from the confirmed request to the restored video boundary, excluding presentation and any pause. The test compares complete snapshots after switching slots, rejecting a checksum error and rolling back a malformed device record. Add `--states PC/saves` to include copies of existing states.
 
 ## Rendering tests
 
-Run `python verify_textures.py --port-state PATH` with the private J.Port field 1970 snapshot. This creates a separate player and synthetic test PNGs. It checks the F12 guide, fallback, mirroring, changing a tile in place, sprite animation, filtering and unchanged saves.
+Run `python verify_textures.py --port-state PATH` with the private J.Port field 1970 snapshot. This creates a separate player and synthetic test PNGs. It checks ordinary F12 screenshots, the Shift+F12 guide, fallback, mirroring, changing a tile in place, sprite animation, filtering and unchanged saves.
 
 Run `python verify_startup.py` to compare the title, focus changes, handoff, empty file menu and Sound Test against the original screen. Add `--bank PC/saves/backup.bin` to include a private copy of a populated bank. Run `python verify_menu.py --native --profiles --backup` to switch profiles from the title, edit a Unicode name, check that the default profile stays untouched and load from the second profile. Omit `--backup` to test F9.
 
@@ -208,7 +229,7 @@ Separate paced runs compare software, GPU Original and GPU 60 FPS. They measure 
 
 Run `python verify_gpu.py --dialogue-states PATH` with the output folder from `verify_actions.py` containing the crew and offer snapshots. It compares both font settings on the same paused frames, checks the blinking choice cursor and verifies that the original screenshots and new save states match across runs.
 
-Run `python verify_gpu.py --port-state PATH` with a US J.Port snapshot at field 1970 from the pier route in `verify_checkpoints.py`. The test tracks water during a pan and while stationary. It checks all four combinations of the HD texture filters, compares live previews with separate runs and verifies identical saved states. It works on a temporary copy and writes side-by-side previews in the test's `characters`, `scenery` and `both` folders.
+Run `python verify_gpu.py --port-state PATH` with a US J.Port snapshot at field 1970 from the pier route in `verify_checkpoints.py`. The test tracks water during a pan and while stationary. The private test player compares the retired filters with the original artwork and verifies identical saved states. The regular player ignores old filter and depth or water correction settings. It works on a temporary copy and writes side-by-side previews in the test's `characters`, `scenery` and `both` folders.
 
 Use `python verify_gpu.py --bridge-state PATH` with the US J.Port field 1932 landing snapshot used by `verify_stairs.py` to check the building to the left of the bird bridge. This test follows the wall through the culling boundary, checks widescreen and camera distance, and measures brightness variation at matching points on the wall and pier during a camera pan at 4x.
 
@@ -243,7 +264,7 @@ Each build checks 9,300 synthetic CPU cases through both static translation and 
 
 [verify.py](verify.py) creates fresh test directories under `build/check-*`. It rejects invalid media and tests the canyon transition by pressing Start on field 257 of the opening movie. It checks the title and save screens, then plays 11,500 NTSC fields from a normal boot, compares eight PNG hashes, checks for non-silent output and reopens the backup in another process. `--full` also checks one-field taps on fields 254 through 259, the corridor and cargo bay, Sound Test, three unattended title demo cycles and two damaged backups. The hashes are regression checks against earlier PC output. They do not establish accuracy against a real console.
 
-Each build also runs [test_raster.cpp](test_raster.cpp) for scaled sprite end markers and diagonal gaps on sloping surfaces. Run `python verify_menu.py` to exercise menu scrolling, keyboard and virtual controller rebinds, conflict handling, preset resets, screenshots, settings reload and the save state handoff in isolation. Use `--native` for a hidden window with the system renderer. Add `--backup` to load a previous version through F1, or `--states PC/saves` to test thumbnails using copies of three existing valid slots. The reported input timing covers the gap from presentation to the game reading the pad. It excludes physical controller and screen latency.
+Each build also runs [test_raster.cpp](test_raster.cpp) for scaled sprite end markers and diagonal gaps on sloping surfaces. Run `python verify_menu.py` to exercise menu scrolling, keyboard and virtual controller rebinds, conflict handling, preset resets, screenshots, settings reload and in-place snapshot restores in isolation. Use `--native` for a hidden window with the system renderer. Add `--backup` to load a previous version through F1, or `--states PC/saves` to test thumbnails using copies of three existing valid slots. The reported input timing covers the gap from presentation to the game reading the pad. It excludes physical controller and screen latency.
 
 Run `python verify_checkpoints.py` to test repeated saves and loads, continued play, damaged files and protection of existing saves. The test compares the entire resulting snapshot against an uninterrupted run with the same virtual clock. Optional `--ship-save` and `--port-save` arguments take copies of specific test saves from Seabandits and J.Port. They require matching starting positions, inventories and slots. The ship test loads at the start of the F-Bilan fight, again mid-fight and again after victory. It also opens the victory in a fresh process with no inputs or in-game save. The pier check samples 20 frames during a walk at J.Port and rejects water visible through the centre of the concrete. These files are private and excluded from the builder.
 

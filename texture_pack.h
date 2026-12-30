@@ -65,7 +65,7 @@ struct Pack {
         return it->second;
     }
     void record(const Quad& q,const std::string& id,int unit){
-        if(mode!=2 || id.empty())return;
+        if(id.empty())return;
         Surface s{id,{},(q.ctrl>>4)&3,q.replacement!=0};
         // The game also mirrors a sprite by reversing the rectangle itself.
         if((q.ctrl&15)==1){

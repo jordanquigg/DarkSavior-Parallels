@@ -10,6 +10,7 @@
 
 static constexpr char source[]=
 #include "gpu_shader.inc"
+#include "hd2d_shader.inc"
 ;
 
 int main(){
@@ -19,7 +20,7 @@ int main(){
         std::fprintf(stderr,"The Windows D3D compiler (d3dcompiler_47.dll) is required to build the GPU renderer.\n");
         return 1;
     }
-    for(auto name:{"raster","composite","depthPass","compact"}){
+    for(auto name:{"raster","composite","depthPass","compact","prepareScene","glowPass","focusPass","lightScene","scaleScene"}){
         Microsoft::WRL::ComPtr<ID3DBlob> code,errors;
         if(FAILED(compile(source,sizeof(source)-1,"DarkSavior",nullptr,nullptr,name,
                    "cs_5_0",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&errors))){

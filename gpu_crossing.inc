@@ -188,6 +188,7 @@ static void add_model(uint32_t defs,uint32_t identity,const Placement& obj){
     uint32_t a=defs+obj.model*16;
     uint32_t vertices=defs+2*ld16(a),axis=defs+ld32(a+8),faces=defs+2*ld16(a+4);
     if(axis<defs)return;
+    pending.previewModels.push_back({obj.model,obj.pos});
     for(bool second:{false,true})project_model(identity,obj.pos,vertices,axis,faces,second);
 }
 

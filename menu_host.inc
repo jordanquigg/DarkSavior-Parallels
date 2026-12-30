@@ -8,17 +8,14 @@ static bool save_settings() {
 static void apply_changes(const ui::Options& old) {
     if (old.values == ui::opt.values && old.profiles == ui::opt.profiles && old.names==ui::opt.names) return;
     auto changed = [&](ui::Option id) { return old[id] != ui::opt[id]; };
-    // A state card can change the quick slot as part of confirmation.
-    // All other changes invalidate the hidden window's copy of settings.
-    if(panel.command!=ui::Panel::Load && panel.command!=ui::Panel::Backup)
-        checkpoint::discard_preparation();
     if(changed(ui::SaveProfile)){
         if(!g_last || !ui::at_title(*g_last) || !checkpoint::select_profile(ui::opt[ui::SaveProfile])){
             ui::opt[ui::SaveProfile]=old[ui::SaveProfile];
             notice(L"Could not switch save profiles");
         }else{
             confirmUntil=toastUntil=0;
-            panel.armed=false;
+            // A profile owns both generations of all three slots.
+            if (panel.tab==ui::States) panel.refresh();
         }
     }
     if (changed(ui::QuickSlot)) {
@@ -33,25 +30,21 @@ static void apply_changes(const ui::Options& old) {
     }
     if (changed(ui::Sync)) sync_display();
     if (changed(ui::Crossings)) world_view::connected=ui::opt[ui::Crossings]!=0;
-    if (changed(ui::DepthFix)) world_view::fixDepth=ui::opt[ui::DepthFix]!=0;
-    if (changed(ui::ContinuousWater)) world_view::continuousWater=ui::opt[ui::ContinuousWater]!=0;
     if (changed(ui::Backgrounds)) gpu::set_backgrounds(ui::opt[ui::Backgrounds]!=0);
-    if ((changed(ui::HDCharacters) && ui::opt[ui::HDCharacters]) ||
-        (changed(ui::HDEnvironments) && ui::opt[ui::HDEnvironments]))
-        ui::opt[ui::Resolution]=std::max(2,ui::opt[ui::Resolution]);
     if (!ui::opt[ui::Resolution] && ((changed(ui::Aspect) && ui::opt[ui::Aspect]>=5)
         || (changed(ui::CameraDistance) && ui::opt[ui::CameraDistance])
         || (changed(ui::MotionRate) && ui::opt[ui::MotionRate])
+        || (changed(ui::HD2D) && ui::opt[ui::HD2D])
         || (changed(ui::Textures) && ui::opt[ui::Textures])
         || (changed(ui::Transparency) && ui::opt[ui::Transparency])))
         ui::opt[ui::Resolution]=1;
     if (changed(ui::Resolution)) {
-        if(ui::opt[ui::Resolution]<2)ui::opt[ui::HDCharacters]=ui::opt[ui::HDEnvironments]=0;
         if(!ui::opt[ui::Resolution] && ui::opt[ui::Aspect]>=5) ui::opt[ui::Aspect]=2;
         if(!ui::opt[ui::Resolution]){
             ui::opt[ui::CameraDistance]=0;
             ui::opt[ui::MotionRate]=0;
             ui::opt[ui::Transparency]=0;
+            ui::opt[ui::HD2D]=hd2d::Off;
             ui::opt[ui::Textures]=0;
         }
         setup_gpu();
@@ -60,7 +53,7 @@ static void apply_changes(const ui::Options& old) {
     if (changed(ui::Aspect)) frame_view();
     if (changed(ui::Filter) || changed(ui::Brightness) || changed(ui::Colour) || changed(ui::Aspect) || changed(ui::Resolution)
         || changed(ui::CameraDistance) || changed(ui::MotionRate) || changed(ui::Transparency)
-        || changed(ui::HDCharacters) || changed(ui::HDEnvironments) || changed(ui::HDDialogue) || changed(ui::Textures))
+        || changed(ui::HDDialogue) || changed(ui::Textures) || old.effects()!=ui::opt.effects())
         upload(*g_last);
     audio_gain();
     panel.dirty = needsSave = true;
@@ -68,7 +61,6 @@ static void apply_changes(const ui::Options& old) {
 }
 
 static void toggle_menu(bool pad) {
-    checkpoint::discard_preparation();
     confirmUntil=0;
     if (menuOpen) {
         if (!save_settings() && !panel.failed) {
@@ -96,7 +88,6 @@ static void perform_state(ui::Panel::Action action) {
     panel.armed=false;
     const auto s=std::to_wstring(checkpoint::slot);
     if (action==ui::Panel::Save) {
-        checkpoint::discard_preparation();
         const bool saved=checkpoint::save();
         notice(saved ? L"State saved in slot "+s : L"Could not save state in slot "+s);
         if (menuOpen && panel.tab==ui::States) {
@@ -106,9 +97,16 @@ static void perform_state(ui::Panel::Action action) {
         return;
     }
     if (menuOpen && !save_settings()) { notice(L"Could not save settings"); return; }
-    restoring=checkpoint::request(action==ui::Panel::Backup);
-    if (restoring) notice(L"Loading slot "+s+L"   \u00b7   Esc to cancel");
-    else notice(L"Cannot load slot "+s+L". Check that it contains a save.");
+    using checkpoint::Source;
+    const auto target=action==ui::Panel::Undo ? Source::Undo :
+                      action==ui::Panel::Backup ? Source::Backup : Source::Slot;
+    if (!checkpoint::request(target)) {
+        notice(target==Source::Undo ? L"Cannot undo this load. Current game kept." :
+               L"Cannot load slot "+s+L". Current game kept.");
+        return;
+    }
+    if (g_audio) SDL_PauseAudioStreamDevice(g_audio);
+    throw checkpoint::Reload{};
 }
 
 static void state_key(SDL_Scancode code) {
@@ -126,7 +124,6 @@ static void state_key(SDL_Scancode code) {
         if (menuOpen && panel.tab==ui::States) panel.select(ui::States,0);
         notice(L"Slot "+s+L"   \u00b7   F5 save   \u00b7   F9 load");
     } else if (SDL_GetTicks()>=confirmUntil) {
-        if (ui::opt[ui::PrepareLoad] && !needsSave) checkpoint::prepare(checkpoint::slot,false);
         confirmUntil=SDL_GetTicks()+3500;
         notice(L"Press F9 again to load slot "+s,3500);
     } else {
@@ -135,18 +132,10 @@ static void state_key(SDL_Scancode code) {
 }
 
 static void process_event(SDL_Event& e) {
+    static bool openedTextures=false;
     // While binding, bypass global shortcuts (especially save/load).
     // Lifecycle events and the rest of the menu loop stay active.
     const bool capturing=menuOpen && panel.mode!=ui::Panel::Browse;
-    if (restoring) {
-        if (e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
-            (e.type==SDL_EVENT_KEY_DOWN && e.key.scancode==SDL_SCANCODE_ESCAPE))
-            checkpoint::cancel();
-        if (e.type!=SDL_EVENT_QUIT && e.type!=SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
-            e.type!=SDL_EVENT_GAMEPAD_ADDED && e.type!=SDL_EVENT_GAMEPAD_REMOVED &&
-            e.type!=SDL_EVENT_WINDOW_FOCUS_LOST && e.type!=SDL_EVENT_WINDOW_FOCUS_GAINED &&
-            e.type!=SDL_EVENT_RENDER_DEVICE_RESET) return;
-    }
     if (resumePrompt) {
         if (e.type==SDL_EVENT_KEY_DOWN || e.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
             e.type==SDL_EVENT_MOUSE_BUTTON_DOWN) {
@@ -174,6 +163,14 @@ static void process_event(SDL_Event& e) {
     case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_FOCUS_GAINED:
         inactive = e.type == SDL_EVENT_WINDOW_FOCUS_LOST;
         audio_gain();
+        if(!inactive && openedTextures){
+            openedTextures=false;
+            if(ui::opt[ui::Textures]){
+                gpu::reload_textures();
+                upload(*g_last);
+                panel.dirty=true;
+            }
+        }
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         frame_view();
@@ -200,7 +197,6 @@ static void process_event(SDL_Event& e) {
         if (capturing || e.key.repeat) break;
         if (e.key.scancode==SDL_SCANCODE_ESCAPE && SDL_GetTicks()<confirmUntil) {
             confirmUntil=0;
-            checkpoint::discard_preparation();
             notice(L"Load cancelled");
             return;
         }
@@ -211,8 +207,19 @@ static void process_event(SDL_Event& e) {
         if (e.key.scancode == SDL_SCANCODE_F1) { toggle_menu(false); return; }
         if (e.key.scancode == SDL_SCANCODE_ESCAPE && !menuOpen) { save_settings(); sat_stop("Escape"); }
         if (e.key.scancode == SDL_SCANCODE_F12) {
+            if(e.key.mod & SDL_KMOD_SHIFT) {
+                if(!enhanced || (menuOpen && !panel.preview)) {
+                    notice(L"Open a 3D scene with GPU rendering for a texture guide.");
+                    return;
+                }
+                // Collect IDs only for this frame. A guide also works with
+                // the original artwork and never changes the selected pack.
+                captureDisplay=captureGuide=true;
+                upload(*g_last);
+                return;
+            }
             if(!menuOpen && !ui::opt[ui::Capture])save_shot();
-            if(menuOpen || ui::opt[ui::Capture] || ui::opt[ui::Textures]==2)captureDisplay=true;
+            if(menuOpen || ui::opt[ui::Capture])captureDisplay=true;
             return;
         }
         if (e.key.scancode == SDL_SCANCODE_F10 || e.key.scancode == SDL_SCANCODE_F11 ||
@@ -228,7 +235,6 @@ static void process_event(SDL_Event& e) {
     if (menuOpen) {
         auto old = ui::opt;
         SDL_ConvertEventToRenderCoordinates(renderer, &e);
-        const bool armed=panel.armed;
         const bool editing=panel.mode==ui::Panel::Rename;
         bool stay = panel.handle(e);
         if(!editing && panel.mode==ui::Panel::Rename && !SDL_StartTextInput(g_win)){
@@ -238,49 +244,45 @@ static void process_event(SDL_Event& e) {
         if(editing && panel.mode!=ui::Panel::Rename)SDL_StopTextInput(g_win);
         if(!capturing && panel.mode==ui::Panel::Listening)panel.listen(g_pad);
         apply_changes(old);
+        if(panel.preview && panel.effectsRow() && old[panel.id()]!=ui::opt[panel.id()])
+            previewUntil=SDL_GetTicks()+750;
+        if(!panel.preview)previewUntil=0;
         if (panel.command!=ui::Panel::None) {
-            perform_state(panel.command);
+            auto command=panel.command;
             panel.command=ui::Panel::None;
-        } else if(armed!=panel.armed){
-            if(panel.armed && panel.tab==ui::States && ui::opt[ui::PrepareLoad] && !needsSave &&
-               (panel.row==ui::Panel::Load || panel.row==ui::Panel::Backup))
-                checkpoint::prepare(panel.card+1,panel.row==ui::Panel::Backup);
-            else checkpoint::discard_preparation();
+            if(command==ui::Panel::OpenTextures) {
+                openedTextures=ds_open_textures();
+                if(!openedTextures)notice(L"Could not open the Textures folder.");
+            } else perform_state(command);
         }
         if (!stay) toggle_menu(false);
     }
 }
 
-static void events() {
-    checkpoint::expire_preparation();
+static void events(bool loaded) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) process_event(e);
-    auto paused=[] { return restoring || resumePrompt || menuOpen || (inactive && ui::opt[ui::Pause]); };
-    if (paused()) {
+    auto paused=[] { return resumePrompt || menuOpen || (inactive && ui::opt[ui::Pause]); };
+    const bool waited=paused();
+    if (waited) {
         const auto start = Clock::now();
         if (g_audio) SDL_PauseAudioStreamDevice(g_audio);
         do {
-            checkpoint::expire_preparation();
-            if (restoring) {
-                percent=checkpoint::progress();
-                if (percent==1001) sat_stop("save state loaded in new player");
-                if (percent<0) {
-                    restoring=false;
-                    notice(percent==-2 ? L"Load cancelled" : L"State could not load. Current game kept.");
-                }
-            }
             if(menuOpen && !inactive)panel.tick();
             if (!inactive || captureDisplay) draw_display();
-            if (SDL_WaitEventTimeout(&e, restoring ? 3 : inactive ? 100 : 20)) {
+            if (SDL_WaitEventTimeout(&e, inactive ? 100 : 20)) {
                 process_event(e);
                 while (SDL_PollEvent(&e)) process_event(e);
             }
         } while (paused());
-        if (g_audio) SDL_ResumeAudioStreamDevice(g_audio);
         auto spent = Clock::now() - start;
         g_base += spent;
         ds_offset_clock(std::chrono::duration_cast<std::chrono::nanoseconds>(spent).count());
-        // Swallow just the buttons used to leave settings until released.
+    }
+    if (waited || loaded) {
+        if (g_audio) SDL_ResumeAudioStreamDevice(g_audio);
+        // A held confirm must not turn into an attack, jump or dialogue
+        // choice, even when a load resumes without a second prompt.
         blocked = 0;
         read_pad();
         blocked = g_buttons;

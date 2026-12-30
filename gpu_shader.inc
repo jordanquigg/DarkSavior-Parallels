@@ -11,7 +11,10 @@ struct Quad {
     uint overlap;
     float4 inverseZ;
     uint replacement;
+    uint lightFacing;
+    float3 receiver;
 };
+struct LocalLight { float4 centre; float4 colour; float4 axis; };
 struct Row {
     uint control,mask,priority,ratio0,ratio1,types,cramBase,cc;
     int4 offset0,offset1;
@@ -25,6 +28,13 @@ cbuffer Params:register(b0) {
     uint Overlaps,DialogueFont;
     uint First,Reserved,Scenery,SourceBorder;
     int4 RedMix,GreenMix,BlueMix;
+    float KeyLight,RimLight,Contact,Occlusion;
+    float LocalLights,Bloom,Haze,Tone;
+    float Focus,Vignette,FocusDepth,Focal;
+    float Projection;
+    uint Sources,Pad0,Pad1;
+    LocalLight lights[128];
+    uint4 lightBins[128];
 };
 StructuredBuffer<Quad> quads:register(t0);
 StructuredBuffer<uint> spans:register(t1);
@@ -229,6 +239,26 @@ void spansPass(uint3 gid,uint lane,bool prepass){
     if(prepass && q.inverseZ.x==0)return;
     int i=int(ref&65535);
     int n=max(lengthOf(q.d-q.a),lengthOf(q.c-q.b));
+    // Draw a new soft footprint instead of sampling the native shadow
+    // texels. Keep the command's original rank and clip tests, including
+    // foreground scenery, and store coverage in its colour field.
+    [branch] if(Contact>0 && (q.ctrl&0x20000000)!=0){
+        float k=(q.ctrl&131072)!=0?1.0:float(S);
+        float2 centre=(float2(q.a+q.c)+1)*(.5*k);
+        float2 radius=(abs(q.c-q.a)+1)*float2(.63,.60)*k;
+        int2 low=max(int2(0,0),int2(floor(centre-radius*1.38)));
+        int2 high=min(int2(W,H),int2(ceil(centre+radius*1.38)));
+        for(int y=low.y+i;y<high.y;y+=n+1)
+        for(int x=low.x+int(lane);x<high.x;x+=64){
+            float2 delta=(float2(x,y)+.5-centre)/radius;
+            float r2=dot(delta,delta);
+            float penumbra=exp2(-1.8*r2)*(1-smoothstep(.65,1.86,r2));
+            float core=exp2(-8*dot(delta*float2(.68,1.3),delta*float2(.68,1.3)));
+            uint alpha=uint(255*(.72*penumbra+.28*core)+.5);
+            if(alpha!=0)put(q,int2(x,y),(rank+1)<<16,alpha,true,0,false);
+        }
+        return;
+    }
     int2 a=stepAt(q.a,q.d,i,n),b=stepAt(q.b,q.c,i,n);
     int2 delta=b-a;
     int len=lengthOf(delta);
@@ -333,7 +363,9 @@ void compact(uint3 id:SV_DispatchThreadID){
 uint getPixel(uint base,uint effect){
     uint d=base&65535;
     if(effect>base){
-        uint mode=quads[ownerOf(effect)].mode;
+        Quad fx=quads[ownerOf(effect)];
+        if(Contact>0 && (fx.ctrl&0x20000000)!=0)return d;
+        uint mode=fx.mode;
         uint p=effect&65535;
         if((mode&32768)!=0)d|=32768;
         else if((mode&3)==1){if((d&32768)!=0)d=32768|((d>>1)&0x3def);}
@@ -365,7 +397,8 @@ uint planeColour(uint2 p){
     uint3 rgb=uint3(colour*255+0.5);
     return (rgb.x<<16)|(rgb.y<<8)|rgb.z;
 }
-uint3 resolveColour(uint2 v,uint d,uint3 b){
+uint3 resolveColour(uint2 v,uint d,uint3 b,out bool visible){
+    visible=false;
     Row r=lines[v.y];
     uint top=b.x>>24, second=b.y>>24;
     uint3 rgb=unpack8(b.x), behind=unpack8(b.y);
@@ -386,6 +419,7 @@ uint3 resolveColour(uint2 v,uint d,uint3 b){
         }
         uint priority=dc==0?0:(r.priority>>(pr*4))&7;
         if(priority>0 && priority>=top){
+            visible=true;
             behind=rgb;
             rgb=color;
             uint test=(control>>12)&3, threshold=(control>>8)&7;
@@ -436,7 +470,7 @@ uint joinAt(uint p,int stride){
         return l<=r?left:right;
     return 0;
 }
-uint scenePixel(uint2 p,uint i,uint base,uint effect){
+uint scenePixel(uint2 p,uint i,uint base,uint effect,out uint surface,out uint overlay){
     // The first command is often a full-screen zero-colour clear, so
     // test the covered colour rather than its nonzero span rank.
     [branch] if(Scenery && S>1 && (base&65535)==0 && p.x>=S && p.x+S<W && p.y>=S && p.y+S<H){
@@ -455,9 +489,56 @@ uint scenePixel(uint2 p,uint i,uint base,uint effect){
             if(actor!=0 && ((actor>base)!=((mask&overlapMask(actor))!=0)))base=actor;
         }
     }
+    surface=base;
+    overlay=effect>base?effect:0;
     return getPixel(base,effect);
 }
-uint3 compose(uint2 p){
+// Only colour that won both the VDP1 overlap test and the VDP2 priority
+// test can be lit. The original compositor discards this extra output.
+static const uint Protected=0,Prop=1,Plane=2,Terrain=64,Actor=128;
+bool terrainTag(uint tag){return tag>=Terrain && tag<Actor;}
+uint material(uint2 p,uint flags,bool visible,uint surface,uint overlay){
+    if((flags&64)!=0)return Protected;
+    if(!visible)return (flags&16)!=0?Plane:Protected;
+    if(overlay!=0){
+        Quad fx=quads[ownerOf(overlay)];
+        if((fx.ctrl&524288)==0)return Protected;
+    }
+    if(surface==0)return Protected;
+    Quad q=quads[ownerOf(surface)];
+    if((q.ctrl&524288)==0)return Protected;
+    if((q.ctrl&0x10000000)!=0){
+        // Relative height in the visible cel, stable across resolution,
+        // mirroring, a change of costume and a half-step camera pose.
+        int y=(q.ctrl&131072)!=0?int(p.y):int(p.y/S);
+        int top=min(q.a.y,q.d.y),height=abs(q.d.y-q.a.y)+1;
+        return Actor+uint(127*saturate((y-top+0.5)/height)+0.5);
+    }
+    return q.inverseZ.x>0?Terrain+q.lightFacing:Prop;
+}
+// Pack the receiver's camera distance and optional soft shadow together.
+// This depth never participates in the Saturn draw order.
+uint receiverInfo(uint2 p,uint tag,uint surface,uint overlay){
+    if(tag==Protected)return 0;
+    float z=0;
+    if(tag==Plane){
+        if(Lens>0){
+            float y=((p.y+.5)/S-120.5)*Lens;
+            z=2*Focal/max(.01,Divisor.x+Divisor.y*y);
+        }
+    }else if(surface!=0){
+        float inv=0;
+        if(terrainTag(tag))inv=asfloat(closest[p.y*W+p.x]);
+        else inv=dot(float3(p,1),quads[ownerOf(surface)].receiver);
+        if(inv>0)z=1/inv;
+    }
+    uint info=uint(min(65535.0,z*8+.5));
+    [branch] if(Contact>0 && overlay!=0){
+        if((quads[ownerOf(overlay)].ctrl&0x20000000)!=0)info|=(overlay&255)<<16;
+    }
+    return info;
+}
+uint3 composeScene(uint2 p,out uint tag,out uint info){
     uint i=p.y*W+p.x, base=hits[i], effect=hits[i+W*H];
     uint2 v=p/S;
     uint3 b=bg[v.y*(352+2*SourceBorder)+v.x+(SourceBorder-Border)];
@@ -469,7 +550,12 @@ uint3 compose(uint2 p){
         if((b.z&16)!=0)b.x=(b.x&0xff000000u)|colour;
         else b.y=(b.y&0xff000000u)|colour;
     }
-    uint3 rgb=resolveColour(v,scenePixel(p,i,base,effect),b);
+    uint surface,overlay;
+    bool visible;
+    uint pixel=scenePixel(p,i,base,effect,surface,overlay);
+    uint3 rgb=resolveColour(v,pixel,b,visible);
+    tag=material(p,b.z,visible,surface,overlay);
+    info=receiverInfo(p,tag,surface,overlay);
     // Saturn mesh commands share one alternating mask. Resolve its covered
     // and uncovered samples at the SAME position, retaining the rank of
     // sprites and shadows on both. Adjacent mesh tiles cannot double-tint
@@ -480,7 +566,9 @@ uint3 compose(uint2 p){
         [branch] if(covered!=base || fx!=effect){
             // Join gaps and resolve actor overlaps separately in each
             // phase. A repaired floor must not hide an actual mesh texel.
-            uint3 front=resolveColour(v,scenePixel(p,i,covered,fx),b);
+            pixel=scenePixel(p,i,covered,fx,surface,overlay);
+            uint3 front=resolveColour(v,pixel,b,visible);
+            if(material(p,b.z,visible,surface,overlay)==Protected)tag=Protected;
             rgb=(rgb+front+1u)>>1;
         }
     }
@@ -489,6 +577,10 @@ uint3 compose(uint2 p){
         rgb=uint3(clamp((mix+128)>>8,0,255));
     }
     return min((rgb*Light+50)/100,255u);
+}
+uint3 compose(uint2 p){
+    uint ignored,info;
+    return composeScene(p,ignored,info);
 }
 
 [numthreads(8,8,1)]

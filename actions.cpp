@@ -129,6 +129,11 @@ bool soft_wrap() {
     // A page break also sets the newline bit, but sets a wait flag too.
     return writing(ld8(text)) && (ld8(writer+76)&0x80);
 }
+void reset() {
+    sampled=captured=latched=choice=0;
+    press=Up;
+    pendingReveal=false;
+}
 void state(snapshot::Archive& a) {
     // The original four-byte record used only two bits of the sample.
     // Old saves have the new press state clear. Never pass it to capture().

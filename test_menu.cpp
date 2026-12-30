@@ -8,7 +8,9 @@ static bool SDLCALL inspect_frame(SDL_Renderer*);
 #define host_wants_frame regular_wants_frame
 #define host_pace regular_pace
 #define host_pad regular_pad
+#define ds_open_textures simulate_open_textures
 #include "build/runtime/host.cpp"
+#undef ds_open_textures
 #undef host_pad
 #undef host_pace
 #undef host_wants_frame
@@ -23,6 +25,15 @@ static int samples;
 
 static void check(bool ok, const char* msg) {
     if (!ok) sat_fatal("F1 regression at stage %d: %s", step, msg);
+}
+// The real player asks Explorer to open this folder. In the private host
+// simulate dropping a pack into it and returning focus to the same window.
+bool simulate_open_textures(){
+    std::string dir=std::string(SDL_GetBasePath())+"Textures/";
+    check(SDL_CreateDirectory(dir.c_str()) &&
+          SDL_CopyFile((g_cfg.out+"/pack.png").c_str(),(dir+"world-8x8-1234567890abcdef-12345678.png").c_str()),
+          "place a synthetic texture in the private folder");
+    return true;
 }
 static void key(SDL_Scancode k, bool down=true, bool repeat=false) {
     SDL_Event e{};
@@ -68,10 +79,97 @@ static void capture_menu(const char* name) {
     SDL_DestroySurface(image);
 }
 
+// Use SDL's device path. Pushing a synthetic button-down event directly
+// would skip the focus filtering that a real controller goes through.
+static SDL_Window* liveWindow;
+static SDL_Renderer* liveRenderer;
+static SDL_AudioStream* liveAudio;
+static SDL_Gamepad* livePad;
+static bool undoRequested;
+static void track_session() {
+    liveWindow=g_win;
+    liveRenderer=renderer;
+    liveAudio=g_audio;
+    SDL_VirtualJoystickDesc desc{};
+    desc.version=sizeof desc;
+    desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes=SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
+    if (g_pad) SDL_CloseGamepad(g_pad);
+    livePad=g_pad=SDL_OpenGamepad(SDL_AttachVirtualJoystick(&desc));
+    check(livePad!=nullptr,"attach controller before loading");
+}
+static void press_a(bool down) {
+    check(SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(livePad),SDL_GAMEPAD_BUTTON_SOUTH,down),
+          "set A on the original controller");
+    SDL_UpdateJoysticks();
+}
+
 // Feed SDL's actual gamepad state API without touching any physical pad.
 static void check_layout() {
     using namespace ui::bindings;
     const auto path=g_cfg.out+"/layout-test.ini";
+    for(auto [w,h]:{std::pair{320,240},std::pair{640,480},std::pair{960,720},
+                    std::pair{1920,1080},std::pair{3440,1440},std::pair{3840,2160}}){
+        ui::Panel view;
+        view.layout(w,h);
+        auto frame=view.rect;
+        for(int t=0;t<ui::Tabs;++t){
+            view.tab=t;
+            view.layout(w,h);
+            check(SDL_RectsEqualFloat(&frame,&view.rect) && view.rect.x>=0 && view.rect.y>=0,
+                  "settings frame moved or clipped while changing tabs");
+            if(t==ui::States)continue;
+            view.row=view.size()-1;
+            view.reveal();
+            check(view.rowTop(view.row)+view.rowHeight()<=view.bottom(),"last row overlaps footer");
+        }
+    }
+    sat_note("PASS: All tabs share bounds from 320x240 to 4K");
+    {
+        const auto initial=ui::opt;
+        ui::Panel p;
+        p.select(ui::Video,ui::HD2D-ui::Fullscreen);
+        int collapsed=p.size();
+        p.adjust(-1);
+        check(p.size()==collapsed+hd2d::Count && p.offset==p.row && p.id()==ui::HD2D &&
+              ui::opt.effects()==hd2d::full,"new Custom starts at Full, sliders visible");
+        p.layout(960,720);
+        p.pointer(p.rect.x+p.slideR,p.rect.y+p.rowTop(p.row+1)+20,true);
+        check(ui::opt[ui::HDShading]==100,"custom lighting slider hit test");
+        p.select(ui::Video,p.size());
+        p.confirm();p.confirm();
+        check(p.size()==collapsed && p.row==collapsed && p.offset<=p.limit() &&
+              ui::opt[ui::HDShading]==hd2d::full[hd2d::Shading],"reset collapses Custom cleanly");
+        ui::opt=initial;
+        std::ofstream(path)<<"[Video]\nhd2d=3\nhd2d_shading=70\nhd2d_focus=101\n";
+        ui::Options restored;
+        restored.load(path);
+        check(restored[ui::Resolution]==1 && restored.effects()[hd2d::Shading]==70 &&
+              restored[ui::HDFocus]==hd2d::full[hd2d::Focus],"HD-2D chooses GPU 1x and checks effect bounds");
+        std::ofstream(path)<<"[Video]\nhd2d=1\nhd2d_lights=90\nhd2d_focus=10\n";
+        ui::Options old;
+        old.load(path);
+        check(old[ui::HD2D]==hd2d::Full && old.effects()==hd2d::Mix{35,20,35,25,45,15,15,20,50,0},
+              "old Light keeps halo strength and gains a little more focus falloff");
+        old[ui::HD2D]=hd2d::Light;
+        check(old.save(path),"write new preset revision");
+        restored.load(path);
+        check(restored.effects()==hd2d::light && restored[ui::HDLights]==90 && restored[ui::HDFocus]==10,
+              "new Light and separate Custom values survive a restart");
+    }
+    {
+        std::ofstream(path)<<"[Game]\nquick_slot=2\npause_on_load=1\nsave_profile=3\n"
+            <<"[Video]\ntexture_pack=2\nhd_dialogue=1\nscenery_depth=0\ncontinuous_water=0\n";
+        ui::Options migrated;
+        migrated.load(path);
+        check(migrated[ui::Textures]==1 && migrated[ui::HDDialogue] && migrated[ui::QuickSlot]==2 &&
+              migrated[ui::PauseOnLoad] && migrated[ui::SaveProfile]==3,"legacy save and pack preferences");
+        check(migrated.save(path),"save upgraded preferences");
+        ui::Options again;
+        again.load(path);
+        check(migrated.values==again.values,"reload upgraded preferences");
+    }
     auto verify_choice=[&](const char* config,int expected) {
         std::ofstream(path) << config;
         ui::Options initial;
@@ -124,7 +222,6 @@ static void check_layout() {
               "distance requires GPU, ignores invalid settings");
         check(options[ui::MotionRate]==int(expected!=0),"existing GPU settings enable 60 FPS motion");
         check(options[ui::Transparency]==int(expected!=0),"existing GPU settings enable transparency");
-        check(!options[ui::HDCharacters] && !options[ui::HDEnvironments],"texture filters stay opt-in on upgrade");
         check(!options[ui::HDDialogue],"existing settings retain the original typeface");
     }
     for(int scale:{0,1,2,3,4})for(int characters:{0,1})for(int scenery:{0,1}){
@@ -132,8 +229,7 @@ static void check_layout() {
                            <<"\nhd_environments="<<scenery<<"\n";
         ui::Options options;
         options.load(path);
-        check(options[ui::HDCharacters]==characters && options[ui::HDEnvironments]==scenery &&
-              options[ui::Resolution]==(characters || scenery?std::max(2,scale):scale),"independent texture filters");
+        check(options[ui::Resolution]==scale,"retired filters changed the renderer");
     }
     for(int rate:{0,1}){
         std::ofstream(path) << "[Video]\ninternal_resolution=4\nmotion_rate=" << rate
@@ -217,13 +313,15 @@ static void confirm_delay(){
 }
 
 bool host_wants_frame() {
+    if (SDL_getenv("DS_TEST_SWITCH")) return regular_wants_frame();
     if(sat_vblanks()==titleField && SDL_getenv("DS_TEST_PROFILES")){
         key(SDL_SCANCODE_F1);
         return regular_wants_frame();
     }
     if (sat_vblanks()<target) return false;
-    if (checkpoint::from_menu) return regular_wants_frame();
+    if (checkpoint::can_undo() || undoRequested) return regular_wants_frame();
     if (SDL_getenv("DS_TEST_RESTORE")) {
+        if (sat_vblanks()==target+61) track_session();
         if (sat_vblanks()==target+63) { key(SDL_SCANCODE_F6); key(SDL_SCANCODE_F5); }
         if (sat_vblanks()==target+65 && SDL_getenv("DS_TEST_CANCEL")){
             key(SDL_SCANCODE_F9);
@@ -241,6 +339,7 @@ bool host_wants_frame() {
     return regular_wants_frame();
 }
 void host_pace(uint64_t now) {
+    if (SDL_getenv("DS_TEST_SWITCH")) return;
     if (sat_vblanks()<target) return;
     if (sat_vblanks()==target) g_base=Clock::now()-std::chrono::nanoseconds(now);
     regular_pace(now);
@@ -253,22 +352,64 @@ uint16_t host_pad() {
     }
     return keys;
 }
+// Compare the entire machine against a run that never left the first slot.
+// Pressing F9 here queues a real menu request for the following field.
+static void switch_states(const std::string& mode) {
+    static const auto first=sat_vblanks();
+    const int frame=step++;
+    check(frame<32 && !resumePrompt && !menuOpen,"unexpected stop during slot switch");
+    auto load=[] {
+        key(SDL_SCANCODE_F9);
+        key(SDL_SCANCODE_F9);
+    };
+    if (frame==5 && mode!="control") {
+        key(SDL_SCANCODE_F6);
+        load();
+    }
+    if (frame==6) {
+        if (mode=="switch") {
+            check(checkpoint::can_undo() && checkpoint::slot==2,"load second slot");
+        } else {
+            check(!checkpoint::can_undo() && sat_vblanks()==first+6,"rejected load advanced the game");
+            check((checkpoint::source==checkpoint::Source::Recovery)==(mode=="rollback"),
+                  "expected failure at a different stage");
+        }
+    }
+    if (frame==11 && mode=="switch") {
+        key(SDL_SCANCODE_F6);
+        key(SDL_SCANCODE_F6);
+        load();
+    }
+    if (frame==12 && mode=="switch") {
+        check(checkpoint::slot==1 && sat_vblanks()==first,"load first slot again");
+    }
+    if (sat_vblanks()==first+16 && frame>=16) {
+        checkpoint::slot=3;
+        check(checkpoint::save(),"write comparison state");
+        sat_stop("comparison complete");
+    }
+}
 static bool SDLCALL inspect_frame(SDL_Renderer* r) {
+    if (auto mode=SDL_getenv("DS_TEST_SWITCH")) {
+        switch_states(mode);
+        return SDL_RenderPresent(r);
+    }
     if(sat_vblanks()==titleField && SDL_getenv("DS_TEST_PROFILES")){
         static int test=0;
         switch(test++){
         case 0:
             check(menuOpen && panel.canSwitch && ui::opt[ui::SaveProfile]==0,"switch at idle title");
+            button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
             key(SDL_SCANCODE_END);
-            key(SDL_SCANCODE_UP);
             button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
             break;
         case 1:
-            check(panel.id()==ui::SaveProfile && ui::opt[ui::SaveProfile]==1,"second profile");
-            key(SDL_SCANCODE_RETURN);
+            check(panel.tab==ui::States && panel.id()==ui::SaveProfile && ui::opt[ui::SaveProfile]==1,"second profile");
+            check(panel.slots[0][0].ready()==bool(SDL_getenv("DS_TEST_SEEDED")),"profile previews refreshed");
+            mouse(470,panel.rowTop(ui::Panel::ProfileSetting)+18);
             break;
         case 2:{
-            check(panel.mode==ui::Panel::Rename,"rename from Game");
+            check(panel.mode==ui::Panel::Rename,"rename from Save / Load");
             SDL_Event e{};
             e.type=SDL_EVENT_TEXT_INPUT;
             e.text.text=" Caf\xc3\xa9 / A ";
@@ -284,8 +425,9 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             key(SDL_SCANCODE_LEFT);
             break;
         case 4:
-            check(checkpoint::directory()==g_cfg.out,"original directory restored");
+            check(checkpoint::directory()==g_cfg.out && !panel.slots[0][0].ready(),"original directory and previews restored");
             key(SDL_SCANCODE_RIGHT);
+            key(SDL_SCANCODE_E);
             key(SDL_SCANCODE_F1);
             break;
         case 5:
@@ -296,23 +438,70 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
         }
         return SDL_RenderPresent(r);
     }
-    if (checkpoint::from_menu) {
-        if (resumePrompt) {
+    if (checkpoint::can_undo() || undoRequested) {
+        check(g_win==liveWindow && renderer==liveRenderer && g_audio==liveAudio && g_pad==livePad,
+              "load replaced the player window, renderer, audio or controller");
+        static bool sawPrompt, continued;
+        const bool backup=SDL_getenv("DS_TEST_BACKUP")!=nullptr;
+        if (undoRequested) {
+            check(!checkpoint::can_undo() && checkpoint::source==checkpoint::Source::Undo &&
+                  sat_vblanks()==target+(backup?70:71),"undo did not recover the original field");
+            if (resumePrompt) key(SDL_SCANCODE_SPACE);
+            else {
+                check(!menuOpen && !SDL_AudioStreamDevicePaused(g_audio),"undo returned to play");
+                capture_menu("undone");
+                sat_note("PASS: Undo load returned to the pre-load field without a file write");
+                key(SDL_SCANCODE_ESCAPE);
+                // The original game runs another field before seeing Escape.
+                undoRequested=false;
+            }
+        } else if (!continued) {
             if(SDL_getenv("DS_TEST_PROFILES"))
                 check(checkpoint::directory()==g_cfg.out+"/profile-2" && ui::opt.names[1]==L"Caf\u00e9 / A",
                       "correct save bank after load");
             check(sat_vblanks()==target+63 && checkpoint::slot==2,"loaded at correct field");
-            check(checkpoint::load_backup==bool(SDL_getenv("DS_TEST_BACKUP")),"correct generation");
+            check(checkpoint::source==(backup?checkpoint::Source::Backup:checkpoint::Source::Slot),"correct generation");
             check(stair_camera::level==stair_camera::Normal,"stair preference survives state load");
             check(ui::opt.mapping(ui::Controller)[3]==ui::bindings::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
                   ui::opt.mapping(ui::Keyboard)[1]==SDL_SCANCODE_J,"custom bindings survive state load");
             check(ui::opt[ui::CameraDistance]==(gpu::available()?2:0),"distance survives state load");
-            capture_menu("loaded");
-            key(SDL_SCANCODE_SPACE);
-        }
-        if (sat_vblanks()>=target+68) {
+            check(!menuOpen,"load closes settings");
+            if (resumePrompt) {
+                check(!sawPrompt && SDL_AudioStreamDevicePaused(g_audio),"A failed to resume the loaded state");
+                sawPrompt=true;
+                capture_menu("paused");
+                if (backup) press_a(false);
+                press_a(true);
+            } else {
+                check(sawPrompt==bool(ui::opt[ui::PauseOnLoad]),"pause preference");
+                check(!SDL_AudioStreamDevicePaused(g_audio),"load left the audio paused");
+                capture_menu("loaded");
+                if (backup || sawPrompt) {
+                    check(!(regular_pad()&B_A),"held confirm leaked into play");
+                    press_a(false);
+                    regular_pad();
+                }
+                press_a(true);
+                check(regular_pad()&B_A,"first fresh gameplay press was blocked");
+                press_a(false);
+                regular_pad();
+                continued=true;
+                sat_note("PASS: Same window, renderer, audio and controller after load");
+            }
+        } else if (sat_vblanks()==target+68) {
             capture_menu("continued");
-            key(SDL_SCANCODE_ESCAPE);
+            key(SDL_SCANCODE_F1);
+        } else if (sat_vblanks()==target+69) {
+            check(menuOpen && panel.tab==ui::States,"return to save menu");
+            if (panel.row==ui::Panel::Load) {
+                button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+                button(SDL_GAMEPAD_BUTTON_DPAD_UP);
+            } else {
+                check(panel.row==ui::Panel::Undo,"controller reaches Undo load");
+                if (panel.armed) undoRequested=true;
+                else capture_menu("undo");
+                button(SDL_GAMEPAD_BUTTON_SOUTH);
+            }
         }
         return SDL_RenderPresent(r);
     }
@@ -325,18 +514,40 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             capture_menu("game");
             check(ui::opt[ui::ControllerLayout]==ui::ModernLayout,"Modern Layout by default");
             check_layout();
-            if(SDL_getenv("DS_TEST_PROFILES")){
-                check(!panel.canSwitch,"profile locked in play");
-                panel.select(ui::Game,ui::SaveProfile);
-                panel.adjust(-1);
-                check(ui::opt[ui::SaveProfile]==1,"locked profile unchanged");
+            check(panel.size()==4 && ui::opt[ui::StartupStyle]==1,"Game only has general and startup options");
+            check(!ui::opt[ui::PauseOnLoad],"resume immediately by default");
+            key(SDL_SCANCODE_Q);
+            key(SDL_SCANCODE_END);
+            key(SDL_SCANCODE_LEFT);
+            step=102;
+            break;
+        case 102:
+            check(panel.tab==ui::States && panel.id()==ui::SaveProfile && !panel.canSwitch,"profile locked in play");
+            check(ui::opt[ui::SaveProfile]==int(SDL_getenv("DS_TEST_PROFILES")!=nullptr),"locked profile unchanged");
+            capture_menu("profile-locked");
+            if(SDL_getenv("DS_TEST_PAUSE")){
+                key(SDL_SCANCODE_UP);
+                button(SDL_GAMEPAD_BUTTON_SOUTH);
             }
-            check(ui::opt[ui::StartupStyle]==1,"PC title default");
+            mouse(panel.right,panel.rowTop(ui::Panel::SlotSetting)+18);
+            break;
+        case 103:
+            check(panel.id()==ui::QuickSlot && panel.card==1 && checkpoint::slot==2,"slot setting changes the hotkeys");
+            capture_menu("save-settings");
+            button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            mouse(560,panel.rowTop(ui::Panel::PauseSetting)+18);
+            break;
+        case 104:
+            check(checkpoint::slot==1 && panel.card==0 && panel.id()==ui::PauseOnLoad &&
+                  bool(ui::opt[ui::PauseOnLoad])!=bool(SDL_getenv("DS_TEST_PAUSE")),"mouse pause toggle");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            key(SDL_SCANCODE_E);
             key(SDL_SCANCODE_END);
             key(SDL_SCANCODE_LEFT);
             step=101;
             break;
         case 101:
+            check(bool(ui::opt[ui::PauseOnLoad])==bool(SDL_getenv("DS_TEST_PAUSE")),"pause after loading option");
             check(panel.id()==ui::StartupStyle && ui::opt[ui::StartupStyle]==0,"original title option");
             capture_menu("original-title");
             mouse(450,93);
@@ -553,41 +764,7 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
         case 30:
             check(ui::opt[ui::Transparency]==int(gpu::available()),"gamepad transparency toggle");
             key(down);
-            step=47;
-            break;
-        case 47:
-            check(panel.id()==ui::HDCharacters && !ui::opt[ui::HDCharacters],"characters after transparency");
-            button(SDL_GAMEPAD_BUTTON_SOUTH);
-            break;
-        case 48:
-            check(ui::opt[ui::HDCharacters]==int(gpu::available()),"character toggle and software fallback");
-            capture_menu("characters");
-            key(right);
-            break;
-        case 49:
-            check(!ui::opt[ui::HDCharacters],"disable character upscale");
-            key(down);
-            break;
-        case 50:
-            check(panel.id()==ui::HDEnvironments && !ui::opt[ui::HDEnvironments],"environment row");
-            key(right);
-            break;
-        case 51:
-            check(ui::opt[ui::HDEnvironments]==int(gpu::available()) && !ui::opt[ui::HDCharacters],
-                  "environment toggle without characters or native fallback");
-            button(SDL_GAMEPAD_BUTTON_SOUTH);
-            key(SDL_SCANCODE_UP);key(right);key(down);
-            break;
-        case 52:
-            check(ui::opt[ui::HDCharacters]==int(gpu::available()) && !ui::opt[ui::HDEnvironments],
-                  "character toggle without environment");
-            button(SDL_GAMEPAD_BUTTON_SOUTH);
-            break;
-        case 53:
-            check(ui::opt[ui::HDCharacters]==int(gpu::available()) &&
-                  ui::opt[ui::HDEnvironments]==int(gpu::available()),"both texture filters together");
-            capture_menu("environments");
-            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            step=54;
             break;
         case 54:
             check(panel.id()==ui::HDDialogue && !ui::opt[ui::HDDialogue],"dialogue font row");
@@ -608,21 +785,10 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
             break;
         case 58:
-            check(panel.id()==ui::DepthFix && world_view::fixDepth,"depth fixes row");
-            button(SDL_GAMEPAD_BUTTON_SOUTH);
-            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-            break;
-        case 59:
-            check(!world_view::fixDepth && panel.id()==ui::ContinuousWater && world_view::continuousWater,"independent water row");
-            button(SDL_GAMEPAD_BUTTON_SOUTH);
-            break;
-        case 60:
-            check(!world_view::continuousWater,"original swamp water");
-            key(down);
-            break;
-        case 61:
+            check(world_view::fixDepth && world_view::continuousWater,"automatic corrections must stay enabled");
             check(panel.id()==ui::Colour && ui::opt[ui::Colour]==0,"original colours");
             button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            step=62;
             break;
         case 62:
             check(ui::opt[ui::Colour]==4,"soft colour preset");
@@ -631,18 +797,98 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             key(SDL_SCANCODE_LEFT);
             break;
         case 63:
-            check(panel.id()==ui::Textures && ui::opt[ui::Textures]==(gpu::available()?2:0),
-                  "texture inspection via keyboard");
-            capture_menu("textures");
-            if(ui::opt[ui::Textures])button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            check(panel.id()==ui::Backgrounds && !ui::opt[ui::Backgrounds],"original background sampling");
+            key(down);
+            step=110;
             break;
-        case 64:
-            check(!ui::opt[ui::Textures],"original textures via controller");
+        case 110:
+            check(panel.id()==ui::HD2D && ui::opt.effects()==hd2d::Mix{},"HD-2D starts off");
+            capture_menu("hd2d-off");
+            button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            break;
+        case 111:
+            if(!gpu::available()){
+                check(ui::opt[ui::HD2D]==hd2d::Off,"HD-2D software fallback");
+                key(down);step=64;break;
+            }
+            check(ui::opt.effects()==hd2d::light,"HD-2D Light");
+            key(SDL_SCANCODE_SPACE);
             key(down);
             key(right);
             break;
-        case 65:
-            check(panel.id()==ui::Backgrounds && !ui::opt[ui::Backgrounds],"original background sampling");
+        case 112:
+            check(panel.preview && panel.id()==ui::HD2D && ui::opt.effects()==hd2d::full,"HD-2D Full live preview");
+            button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            key(SDL_SCANCODE_SPACE,false);
+            break;
+        case 113:
+            check(ui::opt[ui::HD2D]==hd2d::Custom && panel.offset==panel.row,"HD-2D Custom opens");
+            capture_menu("hd2d");
+            key(down);key(SDL_SCANCODE_SPACE);key(right);key(SDL_SCANCODE_SPACE,false);
+            break;
+        case 114:
+            check(panel.id()==ui::HDShading && ui::opt[ui::HDShading]==hd2d::full[hd2d::Shading]+5,"custom shading");
+            key(SDL_SCANCODE_UP);key(right);
+            break;
+        case 115:
+            check(ui::opt[ui::HD2D]==hd2d::Off && panel.id(panel.row+1)==ui::Textures &&
+                  panel.offset<=panel.limit(),"collapse to one row");
+            key(SDL_SCANCODE_LEFT);
+            break;
+        case 116:
+            check(ui::opt.effects()[hd2d::Shading]==hd2d::full[hd2d::Shading]+5,"Custom survives preset switches");
+            key(right);key(down);
+            step=64;
+            break;
+        case 64:
+            check(panel.textureRow() && !ui::opt[ui::Textures],"texture pack off by default");
+            capture_menu("textures-off");
+            key(enter);
+            break;
+        case 65:{
+            check(ui::opt[ui::Textures]==int(gpu::available()),"texture pack toggle or software fallback");
+            capture_menu("textures");
+            // Check folder requests without opening Explorer during tests.
+            ui::Panel p;
+            p.select(ui::Video,0);
+            p.select(ui::Video,p.size()-1);
+            p.layout(960,720);
+            p.move(SDL_SCANCODE_O);
+            check(p.command==ui::Panel::OpenTextures,"open folder with O");
+            p.command=ui::Panel::None;
+            p.pointer(p.rect.x+201,p.rect.y+p.bottom()+75,true);
+            check(p.command==ui::Panel::OpenTextures,"open folder by click");
+            p.command=ui::Panel::None;
+            SDL_Event x{};
+            x.type=SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+            x.gbutton.button=SDL_GAMEPAD_BUTTON_WEST;
+            p.handle(x);
+            check(p.command==ui::Panel::OpenTextures,"open folder with X");
+            if(ui::opt[ui::Textures]){
+                check(gpu::texture_count()==0,"empty pack folder");
+                button(SDL_GAMEPAD_BUTTON_WEST);
+                step=67;
+            }
+            break;
+        }
+        case 67:{
+            // Explorer is a separate application. Return on a subsequent
+            // event pump so focus is delivered after the button event.
+            SDL_Event e{};
+            e.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+            SDL_PushEvent(&e);
+            e.type=SDL_EVENT_WINDOW_FOCUS_GAINED;
+            SDL_PushEvent(&e);
+            break;
+        }
+        case 68:
+            check(gpu::texture_count()==1 && ui::opt[ui::Textures] && panel.textureRow(),"refresh PNGs after opening folder");
+            capture_menu("pack-loaded");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            step=66;
+            break;
+        case 66:
+            check(!ui::opt[ui::Textures] && !gpu::texture_count(),"original textures via controller");
             mouse(328,93);
             step=11;
             break;
@@ -708,12 +954,11 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             check(saved.values==ui::opt.values && saved.profiles==ui::opt.profiles &&
                   saved[ui::Filter]==2 && saved[ui::StairCamera]==stair_camera::Normal,"persistence");
             check(saved[ui::Resolution]==(gpu::available()?4:0),"persistent GPU settings");
-            check(saved[ui::HDCharacters]==int(gpu::available()),"persistent character upscale");
-            check(saved[ui::HDEnvironments]==int(gpu::available()),"persistent environment upscale");
             check(saved[ui::HDDialogue],"persistent dialogue font");
             check(saved[ui::Colour]==4,"persistent colour preset");
-            check(!saved[ui::Crossings] && !saved[ui::DepthFix] && !saved[ui::ContinuousWater],
-                  "persistent map rendering preferences");
+            check(!saved[ui::Crossings] && !saved[ui::Backgrounds] && world_view::fixDepth &&
+                  world_view::continuousWater && !textureFilters.characters && !textureFilters.environments,
+                  "map preferences, automatic corrections and retired filters");
             check(saved[ui::CameraDistance]==(gpu::available()?2:0),"persistent distance");
             check(saved.mapping(ui::Controller)[3]==ui::bindings::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
                   saved.mapping(ui::Keyboard)[1]==SDL_SCANCODE_J,"both devices retained custom bindings");
@@ -724,7 +969,7 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
         default: check(false,"pause loop failed to exit");
         }
     }
-    if (sat_vblanks()==target+70 && menuOpen && SDL_getenv("DS_TEST_BACKUP") && !restoring) {
+    if (sat_vblanks()==target+70 && menuOpen && SDL_getenv("DS_TEST_BACKUP")) {
         check(panel.tab==ui::States && panel.card==1,"follow F6 on menu reopen");
         if (panel.row==ui::Panel::Load) {
             check(panel.slots[1][1].ready(),"F5 backup");
@@ -734,7 +979,7 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             check(panel.armed && panel.row==ui::Panel::Backup,"confirm backup");
             capture_menu("previous");
             confirm_delay();
-            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            press_a(true);
         }
     }
     bool ok=SDL_RenderPresent(r);

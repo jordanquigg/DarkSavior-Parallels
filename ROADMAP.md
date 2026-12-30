@@ -14,9 +14,13 @@ F1 → Controls keeps separate Modern and Original edits for each device. The me
 
 Attack reveals dialogue up to the next prompt. Original uses Saturn Y so its combined action keeps the usual Talk behaviour. The ship tests cover Jack's Yes/No offer, the captain's speech and the transition into combat.
 
-HD characters and HD environments have independent switches in F1 → Video. J.Port tests cover the four combinations, including a live preview, the bird bridge, the pier and the brick building as the camera moves.
+The player uses original character and environment textures unless a pack replaces them. The smoothing experiments remain available in the private GPU test host. J.Port tests cover the four combinations, including a live preview, the bird bridge, the pier and the brick building as the camera moves.
 
-HD dialogue font is an independent F1 → Video option. MFB Oldstyle Regular replaces recognised lettering in the standard dialogue panel, including choices. Tests cover the crew, Jack's offer and the captain aboard the ship. Inventory screens, specialised panels and HUD artwork retain their original appearance.
+HD-2D adds optional scene lighting in F1 → Video. The renderer softens character shadows and distant outdoor scenery. Full keeps the previous Light preset's lamp glow, with a small increase in outdoor blur. Custom has ten sliders. The port, street fight and ship dialogue tests check preset switching, recovery of the unlit image and protection of the HUD and dialogue panel.
+
+The builder matches the indexed artwork, dimensions and palette of selected fixtures across 100 scenery banks. It calculates where the light belongs on each model. The GPU projects nearby lights from live placements, including scenery visible across connected exits. The US disc audit found 4,062 static lights across 235 of 812 map entries. These counts describe matching assets. They do not establish that each placement is visible, correct or reachable. New fixture types need artwork rules in [fixture_lights.py](fixture_lights.py).
+
+HD dialogue font is an independent F1 → Video option. MFB Oldstyle Regular replaces recognised lettering in the standard dialogue panel, including choices. Tests cover the crew, Jack's offer, the captain and Kaiser's report. Short and tall choice arrows keep their native animation while the text stays in HD. Inventory screens, specialised panels and HUD artwork retain their original appearance.
 
 GPU draw-order tests cover the floor at the gate, the café counter, the basin, the wall cabinet, a jump in front of a large arch and the street fight through knockout. Recovered faces retain their place in the original command order. The renderer checks overlapping actors, nearby furniture and exterior walls using their world positions. Narrow posts give way to fighters during battle. A separate moving platform test checks for water showing through joints between stacked sections and along the top rim.
 
@@ -28,15 +32,15 @@ The renderer recognises repeating background tiles from the live map. Continuous
 
 At 4× with 60 FPS motion, all 70 tested crossings showed an intermediate pose. Shared scenery uses the placement records from both sides. The renderer confirms reciprocal neighbours and consistent camera positions before carrying motion across a change of room. The tests check 54 water crossings for aligned coordinates, height and motion. Doors and camera cuts retain their original behaviour.
 
-Direct snapshot loads reuse embedded shaders and check the disc in batches while the hidden renderer starts. The checksum reads eight bytes together with the same results as the original algorithm. Optional preparation overlaps that setup with the confirmation prompt. The previous game waits for the new process to reach the requested field. F9 and the F1 backup command have independent timing checks in the native menu test.
+F9 and F1 restore snapshots inside the running player. The same window, controller, audio stream, disc and graphics device stay open. F1 offers an optional pause on load and one undo per successful load. The menu tests compare complete machine snapshots after switching slots, rejecting damaged files and recovering from a failed restore.
 
-F1 → Video has independent switches for connected scenery, continuous water and scenery depth fixes. The last uses per-pixel depth for opaque scenery, joins matching terrain edges and checks actor positions at corners. Dense 4× views can use more than 65,535 spans without switching to the native image. A test visit can check a camera angle, but does not establish that the player can reach it through normal story progression.
+Connected scenery remains optional in F1 → Video. Water alignment and depth corrections are automatic. The GPU uses per-pixel depth for opaque scenery, joins matching terrain edges and checks actor positions at corners. Dense 4× views can use more than 65,535 spans without switching to the native image. A test visit can check a camera angle, but does not establish that the player can reach it through normal story progression.
 
 The optional Parallels startup style uses live title artwork, remapped controls and the game's own file summaries. Original restores the original presentation. Five named profiles keep independent in-game files, save states and backups. Switching at the title prevents a running game from writing into a different profile.
 
 Ultrawide 21:9 and 32:9 extend the 3D viewport. The HUD and speech panel stay centred. All 36 linked pairs ran at 32:9 with the same crossing times and identical 16:9 centre pixels across 900 captures. The optional Warm, Cool, Vivid and Soft presets have software and GPU checks. Original leaves colours unchanged.
 
-Optional custom PNGs cover compatible character sprites and 3D surfaces. Inspect adds an offline F12 guide. The test player uses synthetic swatches for animation, palette and mirror checks. Off keeps the original artwork.
+Optional custom PNGs cover compatible character sprites and 3D surfaces. F1 shows the loaded PNG count and opens the pack folder. Shift+F12 creates an offline filename guide. The test player uses synthetic swatches for animation, palette and mirror checks. Off keeps the original artwork.
 
 ## Next work
 

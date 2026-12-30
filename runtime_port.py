@@ -515,13 +515,16 @@ void vdp2_compose(Frame& f) {'''),
         ]),
         adapt("machine.cpp", [
             ('#include "saturn.h"', '#include "saturn.h"\n#include "snapshot.h"\n#include "checkpoint.h"'),
-            ('            g_slave_reset = false;', '''            if (resume::next[1]) {
+            ('            g_slave_reset = false;', '''            if (g_slave_reset) resume::next[1]=nullptr;
+            g_slave_reset = false;'''),
+            ('            while (!g_slave_on) { g_slave_idle = true; to_master(); }', '''            while (!g_slave_on) { g_slave_idle = true; to_master(); }
+            // A reused slave wakes up here, a newly started thread enters
+            // here directly. Neither should run the BIOS on a saved stack.
+            if (resume::next[1]) {
                 g_slave_polls=0;
-                if (g_slave_reset) { resume::next[1]=nullptr; throw SlaveReset{}; }
                 resume::enter(g_slave);
                 sat_fatal("Restored slave returned");
-            }
-            g_slave_reset = false;'''),
+            }'''),
             ('void master_poll_devices() {', '''static uint64_t ds_until;
 struct SavedInterrupt {
     SH2Context saved;
@@ -557,7 +560,6 @@ static void ds_after_video() {'''),
     if (checkpoint::loading) {
         if (!checkpoint::restore()) return 1;
         first=entry=bios_first_read();
-        snapshot::restart_slave();
     } else {
     bios_boot();
     first=entry=bios_first_read();'''),
@@ -570,6 +572,14 @@ static void ds_after_video() {'''),
                 sat_fatal("Restored program returned");
             }
             SH2Func f = sh2_lookup(entry);'''),
+            ('        } catch (ProgramStart& s) {', '''        } catch (checkpoint::Reload&) {
+            snapshot::park_slave();
+            if (!checkpoint::restore() && !checkpoint::recover()) return 1;
+            first=entry=bios_first_read();
+        } catch (checkpoint::InvalidContinuation&) {
+            if (!checkpoint::recover()) return 1;
+            first=entry=bios_first_read();
+        } catch (ProgramStart& s) {'''),
             ('uint64_t sat_now() {', '''void ds_offset_clock(int64_t ns) {
     g_t0 += std::chrono::nanoseconds(ns);
 }

@@ -272,6 +272,7 @@ def open_image(cue):
 
 
 def translate(cue):
+    import fixture_lights
     d = open_image(cue)
     rec, boot = d.first_read()
     if d.ip.first_read_addr != BASES[0] or hashlib.sha256(boot).hexdigest() != BOOT_HASH:
@@ -300,6 +301,7 @@ def translate(cue):
         for m in modules:
             for address, (reason, cause) in m.prog.deferred.items():
                 print(m.name, f"{address:08X}", reason, f"{cause:08X}", file=f, sep="\t")
+    fixture_lights.generate(d,entries,OUT/"fixtures.inc")
     return modules
 
 

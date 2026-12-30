@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from translate import open_image
+from fixture_lights import model_faces, compile_fixtures, load_banks, material
 
 ROOMS = 0x32c
 DIRECTORY = 0x20348
@@ -65,48 +66,14 @@ class Maps:
     def model(self, bank, model):
         # Validate the packed axis and face references, independently for
         # each SH-2 half. Retain flat, upward platforms as camera candidates.
-        data = self.blocks[bank]
-        base = 4+2*word(data,0)
-        table = base+16*model
-        verts = base+2*word(data,table)
-        face = base+2*word(data,table+4)
-        axis = base+struct.unpack_from(">I",data,table+8)[0]
         tiles = []
         count = 0
-        for half in range(2):
-            n = word(data,verts)
-            if n>256:
-                raise ValueError("Excessive vertex count")
-            axes = []
-            for _ in range(3):
-                size = data[axis]
-                if size>64:
-                    raise ValueError("Axis outside renderer capacity")
-                axes.append(struct.unpack_from("b"*size,data,axis+1))
-                axis += 1+size
-            points = []
-            for i in range(n):
-                offsets = struct.unpack_from(">HHH",data,verts+2+6*i)
-                if any(u%12 or u//12>=len(a) for u,a in zip(offsets,axes)):
-                    raise ValueError("Axis index out of range")
-                points.append(tuple(4*a[u//12] for u,a in zip(offsets,axes)))
-            for p in range(face+2,face+2+8*512,8):
-                if data[p]==255:
-                    break
-                ids = data[p+2:p+6]
-                if len(ids)!=4 or max(ids)>=n:
-                    raise ValueError("Face vertex out of range")
-                count += 1
-                x,y,z = zip(*(points[i] for i in ids))
-                if min(y)==max(y) and max(x)-min(x)>=32 and max(z)-min(z)>=32:
-                    tiles.append(((min(x)+max(x))//2,y[0],(min(z)+max(z))//2,
-                                  (max(x)-min(x))*(max(z)-min(z))))
-                if data[p]&128:
-                    break
-            else:
-                raise ValueError("Unterminated face list")
-            face += word(data,face)
-            verts += 2+6*n
+        for _,points in model_faces(self.blocks[bank],model):
+            count += 1
+            x,y,z = zip(*points)
+            if min(y)==max(y) and max(x)-min(x)>=32 and max(z)-min(z)>=32:
+                tiles.append(((min(x)+max(x))//2,y[0],(min(z)+max(z))//2,
+                              (max(x)-min(x))*(max(z)-min(z))))
         return count,tiles
 
     def link(self,axis,a,p,q):
@@ -163,6 +130,30 @@ class Maps:
         return dict(rooms=[self.inspect(i) for i in range(ROOMS)],exits=len(self.exits),
                     links=[self.link(*t) for t in self.exits if t[2][-1]&128])
 
+def check_lights(cue, maps, rooms):
+    disc=open_image(cue)
+    banks=load_banks(disc,{entry.path:entry for entry in disc.iso.walk()})
+    tables=compile_fixtures(banks)
+    for a,b,style in [((3,30),(48,152),"strip"),((3,163),(1,138),"rose")]:
+        if material(banks[a[0]],a[1])!=material(banks[b[0]],b[1]):
+            raise ValueError("Fixture reference artwork changed")
+        for bank,slot in (a,b):
+            if not any(any(t[3]==style for t in lights) and
+                       any(mat==slot for mat,_ in model_faces(maps.blocks[bank],model))
+                       for model,lights in tables[bank][2].items()):
+                raise ValueError(f"Missing {style} in bank {bank} material {slot}")
+    for row in rooms:
+        sources=tables[row["bank"]][2]
+        points={(x+u,y+v,z+w) for x,y,z,model in maps.layout(row["room"])
+                for u,v,w,*_ in sources.get(model,())}
+        row["staticLights"]=len(points)
+    counts=[row["staticLights"] for row in rooms]
+    if max(counts)>128:
+        raise ValueError("Check the renderer's visible light capacity")
+    print(f"{sum(n>0 for n in counts)} map entries with {sum(counts)} static lights, "
+          f"{max(counts)} maximum in one entry",flush=True)
+
+
 def capture_batch(root, exe, state, group, attempt=0):
     directory = root/f"area-{group[0]['bank']:02x}-{group[0]['room']:03x}"
     directory.mkdir(exist_ok=True)
@@ -214,7 +205,7 @@ def survey(root,exe,state,rooms,workers=2,attempt=0):
 
 
 def test_scene(root,exe,source,name,fields,keys="",route=(),options="",scale=4,trace=True,aspect=5,
-               checkpoint=None,mesh=False):
+               checkpoint=None,mesh=False,local_water=False):
     """Run a copied checkpoint in the private GPU host and retain the evidence."""
     out=root/name
     out.mkdir()
@@ -232,6 +223,7 @@ def test_scene(root,exe,source,name,fields,keys="",route=(),options="",scale=4,t
     with (out/"test.log").open("wb") as log:
         subprocess.run(args,env=dict(os.environ,DS_TEST_WINDOW="1",DS_TEST_ROUTE="1",
             DS_PLANE_TRACE="1",SDL_AUDIO_DRIVER="dummy",**({"DS_GPU_TRACE":"1"} if trace else {}),
+            **({"DS_TEST_LOCAL_WATER":"1"} if local_water else {}),
             **({"DS_TEST_TRANSPARENCY":"1"} if mesh else {})),
             timeout=120,creationflags=subprocess.CREATE_NO_WINDOW,stdout=log,stderr=log,check=True)
     return out
@@ -308,9 +300,9 @@ def check_scenes(root,exe,states):
         else:
             y=[c[n][8]-c[n][10] for n in range(103058,103103,2)]
             require(y[-1]-y[0]==80 and all(0<=b-a<=cap for a,b in zip(y,y[1:])),f"{gait} camera {y}")
-    for kind,opt in (("water","map_crossings=0\n"),("native-water","continuous_water=0\n")):
+    for kind,opt in (("water","map_crossings=0\n"),("native-water","")):
         out=test_scene(root,exe,states/"crossing.dss",kind,[69491,69492,69569,69570],
-                       "69479:UP+RIGHT,69518:,69521:DOWN+LEFT,69582:",options=opt,scale=2)
+                       "69479:UP+RIGHT,69518:,69521:DOWN+LEFT,69582:",options=opt,scale=2,local_water=kind=="native-water")
         c=read_trace(out/"camera.csv",26)
         for n in (69491,69492,69569,69570):
             r=c[n]
@@ -568,6 +560,7 @@ def main():
     cue=args.cue or Path(Path("PC/disc.txt").read_text().strip())
     maps=Maps(cue)
     data=maps.audit()
+    check_lights(cue,maps,data['rooms'])
     (root/"audit.json").write_text(json.dumps(data,indent=1))
     errors=sum(len(row["errors"]) for row in data["rooms"])
     print(f"{len(data['rooms'])} room records, {data['exits']} exits, {len(data['links'])} linked crossings, "

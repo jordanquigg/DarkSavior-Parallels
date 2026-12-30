@@ -1,65 +1,109 @@
-# Dark Savior: Parallels
+# ![Dark Savior — Parallels](docs/parallels.svg)
 
-A Windows x64 recompilation of **Dark Savior** for Sega Saturn. Build a native player from your own US disc, keep the original presentation or turn on widescreen, higher resolution and smoother camera movement.
+<p align="center">
+  <strong><a href="https://github.com/jordanquigg/DarkSavior-Parallels/releases">Download the Windows builder</a></strong>
+  &nbsp; ◆ &nbsp; <a href="GUIDE.md">Player guide</a>
+  &nbsp; ◆ &nbsp; <a href="Controls.txt">Controls</a>
+  &nbsp; ◆ &nbsp; <a href="ROADMAP.md">Progress</a>
+  &nbsp; ◆ &nbsp; <a href="CONTRIBUTING.md">Source guide</a>
+</p>
 
-**Experimental preview** · [Player guide](GUIDE.md) · [Controls](Controls.txt) · [Development status](ROADMAP.md) · [Texture packs](TexturePacks.txt)
+**Dark Savior: Parallels** brings the US Sega Saturn game to Windows x64. Give the builder your own disc image and it compiles a native player on your PC. You can keep the original framing or pull the camera back, see more of the world in widescreen and play with modern controls.
 
-> You supply the game. This repository contains the builder, runtime adaptations, renderer and tests. No game image, translated game modules, music, BIOS or prebuilt game executable is included. A full playthrough of every route remains unverified.
+**Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
+
+> **Which version should I use?** The [published preview](https://github.com/jordanquigg/DarkSavior-Parallels/releases) is the quickest way to play. This page describes the current source on `main`. For HD-2D lighting, in-window state loads and Undo load, [build the current source](#build-the-current-source).
 
 ## Play on Windows
 
-1. Extract the **Windows-x64** ZIP from [Releases](../../releases) to a writable folder. If you have a source checkout instead, [build the ZIP locally](#build-the-windows-zip).
-2. Open **Parallels.exe**. Drop your **Dark Savior (USA)** CUE into the window or use **Browse**.
-3. Select **Build game**. The builder downloads portable tools, checks your disc, recompiles the game and tests the result. Allow several minutes on the first run.
-4. Select **Play game**. Next time, open `PC\DarkSavior.exe` directly. Keep your disc files available.
+1. Download the **Windows-x64.zip** asset from [Releases](https://github.com/jordanquigg/DarkSavior-Parallels/releases) and extract it to a writable folder.
+2. Open **Parallels.exe**. Drop in your **Dark Savior (USA)** CUE or choose **Browse**.
+3. Select **Build game**. The first build downloads the tools, checks the disc, translates the game code and tests the player. Allow several minutes.
+4. Choose **Play game**. For later sessions, open `PC\DarkSavior.exe` directly. Keep the disc files where the player can read them.
 
-Use **Windows 10 or 11 x64**, .NET Framework 4.8 and **2 GB free** in addition to your disc. The first build downloads about 293 MB. It keeps the tools in the build folder. There is no system compiler installation or administrator step. The enhanced renderer requires Direct3D 11 feature level 11.0. Software rendering is available.
+Press **Enter** or **Start** at the title, then **Z** or the bottom face button to confirm. **F1** or **Back/View** opens settings.
 
-### Which disc works?
+### Requirements
 
-| Your copy | Result |
+| | What you need |
 | --- | --- |
-| US **MK-81304 V1.000** CUE with both original BIN tracks | Recommended. Includes CD audio. |
-| Original US data ISO or raw Mode 1 data BIN | Plays without the separate CD audio track. |
-| EU, Japanese, CHD or an ISO rebuilt from loose files | Unsupported. |
+| Game | **Dark Savior (USA), MK-81304 V1.000** for Sega Saturn |
+| Recommended image | Original CUE with both BIN tracks beside it, including CD audio |
+| Data-only image | Original US ISO or raw Mode 1 BIN. The separate CD audio track will be absent. |
+| PC | Windows 10 or 11 x64, .NET Framework 4.8, 2 GB free in addition to your disc |
+| Graphics | Direct3D 11 feature level 11.0 for enhancements. Software 1× is available. |
+| First build | About 293 MB of tool downloads for the portable builder. No separate BIOS or system compiler installation needed. |
 
-Only the builder's tools are downloaded. It reads and verifies the disc locally. If a track is missing, check the filenames in the CUE. If you move the image later, use **Change disc** or drop the CUE onto the game executable.
+The builder checks the image locally. European and Japanese releases, CHD files and ISOs rebuilt from loose files are unsupported. If the player loses track of your disc, drag the CUE onto `DarkSavior.exe`.
+
+## Features
+
+- **Widescreen and ultrawide.** Render 3D scenery up to 4× at 16:9, 21:9 or 32:9. Dialogue and the HUD stay centred. Adjust camera distance and soften stair movement while keeping jumps responsive.
+- **[60 FPS motion](GUIDE.md#60-fps-motion).** Draw an intermediate pose for compatible scenes. Movement, combat, timers and sprite animation keep the game’s own timing.
+- **[HD-2D](GUIDE.md#hd-2d).** Choose Off, Light, Full or Custom. Soften shadows under characters, light the walls around torches and neon signs, or gently blur distant scenery outdoors. Hold **Space** or **Y** in Video and tap left or right to compare the same frame.
+- **[Artwork and text](GUIDE.md#hd-dialogue-font).** Blend checkerboard transparency, switch on the optional HD dialogue font or load a [texture pack](TexturePacks.txt). **Shift+F12** creates a local guide to replacement filenames.
+- **Modern or Original controls.** Remap keyboard and controller independently. Reveal the rest of the current line without advancing it or choosing an answer.
+- **[Save states](GUIDE.md#save-states).** Five separate profiles, each with **three slots**. Each slot keeps a thumbnail, timestamp and previous version. Load in the same window, optionally pause, or undo the last load.
+
+## Controls
+
+The **Modern** preset uses the following defaults. Change either device in **F1 → Controls**. The [full reference](Controls.txt) includes the Original layout, binding conflicts and PC shortcuts.
+
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Move | Arrow keys | D-pad or left stick |
+| Talk, use a door, jump or confirm | Z | A |
+| Attack, pick up or reveal text | X | X |
+| Open the notebook | A | Y |
+| Jump without interacting or cancel | S | B |
+| Run with a direction | C | RB |
+| Camera with a direction | Q / W | LT / RT |
+| Start or pause | Enter | Start |
+| Open settings | F1 | Back / View |
+
+**F5** saves immediately. **F6** cycles slots 1–3. Press **F9 twice** to load. **F1 → Save / Load → Undo load** returns to the moment before the last load. **F11** toggles fullscreen and **F12** takes a screenshot.
+
+Keep in-game saves for long-term progress. Snapshots can depend on the build and disc layout. Before updating, close the game and back up `PC/saves` and `PC/settings.ini`. Extract a newer builder into the same folder and build again.
+
+## Build the current source
+
+The project includes the Windows builder, translator, runtime adaptations, renderer, input and save systems, tests and packaging scripts. The builder generates the game-specific C++ and fixture tables from your disc. The repository and release ZIP contain no game image, translated game modules, music, BIOS or playable game binary.
+
+### Make the graphical builder
+
+On Windows with Python 3.12 and the .NET Framework C# compiler, run these commands from a checkout or extracted [source ZIP](https://github.com/jordanquigg/DarkSavior-Parallels/archive/refs/heads/main.zip). This step requires no disc.
+
+```powershell
+python package_builder.py --windows 0.1.0-local
+python verify_builder.py --zip dist/DarkSavior-Parallels-v0.1.0-local-Windows-x64.zip
+```
+
+Extract the resulting ZIP from `dist` and follow [Play on Windows](#play-on-windows).
+
+### Build a player directly
+
+With Git, Python 3.12 and 64-bit MinGW-w64 GCC with C++20 on your PATH, drag your CUE onto **Build.cmd** or run the following from PowerShell with your own path.
+
+```powershell
+python setup_tools.py
+python build_port.py "D:\Games\Dark Savior (USA).cue" --verify
+.\PC\DarkSavior.exe
+```
+
+See the [source guide](CONTRIBUTING.md) for a map of the code, dependency pins and checks. The [technical guide](GUIDE.md#what-gets-recovered) covers translation and the interpreter fallback for unmapped code.
 
 ### RecompLauncher
 
-The Windows ZIP includes an [Easy Setup profile](recomplauncher.json). In a local developer build, add the extracted folder in RecompLauncher, select your CUE and run setup. **Play** starts the game directly. This integration is experimental. Inclusion in the public catalogue requires separate review.
+The Windows ZIP includes an experimental [Easy Setup profile](recomplauncher.json). In a local developer setup, add the extracted folder, choose your CUE and run setup. **Play** starts the generated player. RecompLauncher stores its own player and saves in its data folder. Public catalogue inclusion requires separate review.
 
-### Getting started
+## Report a problem
 
-Press **Enter** to start, **Z** to confirm and **F1** for settings. With a controller, **Start** begins play and **Back/View** opens settings. The Modern layout uses **A** to talk or jump, **X** to pick up or attack, and **Y** for the notebook. Choose **Original** for the Saturn mapping.
+[Open an issue](https://github.com/jordanquigg/DarkSavior-Parallels/issues/new) with your build or commit, the route and location, exact steps and relevant F1 settings. For graphical issues, include the renderer, aspect ratio, internal resolution and whether the problem persists with HD-2D off.
 
-- **Video** supports software or GPU rendering up to 4×, 16:9, 21:9 and 32:9, optional 60 FPS motion, true transparency, HD filters and custom textures.
-- **Game** offers the redesigned or original startup screens and five save profiles. **Controls** has separate keyboard and controller bindings.
-- **F5** saves a snapshot, **F6** changes slot and **F9 twice** restores it. Keep using in-game saves for long-term progress. Snapshots depend on the build and disc layout.
-
-Before updating, close the game and back up `PC/saves` and `PC/settings.ini`. Extract a newer ZIP into the same folder and run **Parallels.exe** again. RecompLauncher keeps its own player and saves under its data folder.
-
-## Build the Windows ZIP
-
-On Windows with Python 3.12 and the .NET Framework C# compiler, run this from the repository root. This step needs no disc.
-
-```powershell
-python package_builder.py --windows 0.1.0-preview.1
-python verify_builder.py
-```
-
-The file in `dist/` contains the graphical builder, its project sources embedded as a resource, launcher metadata and notices. Only the local build step generates `PC/DarkSavior.exe`. To work directly with Git, Python and MinGW-w64, follow the [source build guide](GUIDE.md#build-from-your-own-disc).
-
-The portable build uses [embedded Python](https://www.python.org/downloads/release/python-31210/), [saturnkit](https://github.com/vs-sr-dev/saturnkit/tree/3e03fb9f838b229d959f9f15f31b49fafbce4c04), [SDL3](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) and [WinLibs GCC](https://github.com/brechtsanders/winlibs_mingw/releases/tag/16.2.0posix-23.1.3-14.0.0-ucrt-r3). Download URLs and SHA-256 checks are in [the bootstrap](builder/Parallels.cs), [the worker](portable.py) and [dependency setup](setup_tools.py).
-
-## How it works
-
-[The translator](translate.py) identifies 33 SH-2 modules from the US release. The build generates C++ from the player's disc and links it with the adapted Saturn runtime. Unmapped SH-2 entries have an interpreter fallback. Rendering, sound and other Saturn hardware services still run through the runtime. See [verification and limits](GUIDE.md#verification-and-limits) for the distinction between regression tests and full game coverage.
-
-## Reporting problems
-
-Include the build version, area, steps to reproduce, renderer and relevant F1 settings. For setup, the local log is `.parallels/build.log` or `cache/.parallels/build.log` under RecompLauncher. Remove private paths before quoting an error. Keep disc images, generated C++, player binaries, snapshots, configuration files and full logs off public issue threads.
+For setup problems, check `.parallels/build.log` or `cache/.parallels/build.log` under RecompLauncher. Quote the relevant error after removing personal paths. Keep disc files, translated code, player binaries, snapshots, settings and full logs private.
 
 ## Credits and licence
 
-[MIT](LICENSE) covers this project's original code. [Third-party notices](licenses) apply to the respective components, including saturnkit, saturn-recomp and MFB Oldstyle. Generated builds include additional notices under `PC/licenses`. This independent project is unaffiliated with Sega and Climax Entertainment. The original game and its assets remain the property of their respective owners.
+Built with [saturnkit](https://github.com/vs-sr-dev/saturnkit/tree/3e03fb9f838b229d959f9f15f31b49fafbce4c04), saturn-recomp and [SDL3](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22). The optional dialogue typeface is [MFB Oldstyle Regular](licenses/MFB-Oldstyle.txt).
+
+The [MIT licence](LICENSE) covers this project’s original code. See the [third-party notices](licenses) and `PC/licenses` in a local build. This independent project is unaffiliated with Sega and Climax Entertainment. Dark Savior and its assets belong to their respective owners.

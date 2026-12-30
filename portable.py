@@ -115,11 +115,12 @@ def ready(pc, revision):
 
 def install(pc, image, revision):
     """Validate elsewhere and replace just our files. The build stamp goes last."""
+    from compile_pc import update_texture_guide
     pc.mkdir(parents=True, exist_ok=True)
     (pc / "saves").mkdir(exist_ok=True)
     (pc / "Textures").mkdir(exist_ok=True)
     files = [*PROGRAMS, "Controls.txt", *("licenses/" + p.name for p in (STAGE / "licenses").glob("*") if p.is_file())]
-    if not (pc / "Textures/Readme.txt").exists():
+    if update_texture_guide(pc / "Textures/Readme.txt"):
         files.append("Textures/Readme.txt")
     manifest = dict(build=revision, files={n: digest(STAGE / n) for n in PROGRAMS})
     with tempfile.TemporaryDirectory(dir=pc) as directory:

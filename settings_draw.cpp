@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "settings.h"
+#include "gpu.h"
 #include "saturn.h"
 #include "video.h"
 #include "sh2.h"
@@ -183,28 +184,49 @@ struct Canvas {
         line(x-3*dir,y-6,x+3*dir,y,colour,2);
         line(x+3*dir,y,x-3*dir,y+6,colour,2);
     }
+    void group(const Panel& p,int i) {
+        const auto title=p.tab==Game ? (i?L"STARTUP":L"GENERAL") : (i?L"PLAYBACK":L"VOLUME");
+        int y=p.rowTop(i)-20;
+        label(36,y-1,94,title,15,gold);
+        box(130,y,494,1,divider);
+    }
     void rowBackground(const Panel& p,int i,int y) {
-        const int cy=y+p.rowH/2, span=p.limit() && i>=p.start()?p.barX-p.inset-3:604;
+        const int rh=p.rowHeight(),cy=y+rh/2,span=p.limit() && i>=p.start()?p.barX-p.inset-3:604;
         bool on=p.row==i;
         if (on) {
-            gradient(26,y,span,p.rowH,0x264c61,0x19374c);
-            rect(26,y,span,p.rowH,0x67818b);
-            box(26,y,3,p.rowH,bright);
+            gradient(26,y,span,rh,0x264c61,0x19374c);
+            rect(26,y,span,rh,0x67818b);
+            box(26,y,3,rh,bright);
             diamond(45,cy,7,gold); diamond(45,cy,4,cream);
         } else {
-            box(26,y,span,p.rowH-1,i%2 ? 0x101d30 : 0x132135);
-            box(26,y+p.rowH-1,span,1,divider);
+            box(26,y,span,rh-1,i%2 ? 0x101d30 : 0x132135);
+            box(26,y+rh-1,span,1,divider);
         }
     }
     void option(const Panel& p,int i,int y) {
-        int cy=y+p.rowH/2;
+        int cy=y+p.rowHeight()/2;
         bool on=p.row==i;
-        auto id=p.tab==Controls ? Deadzone : Option(first[p.tab]+i);
+        auto id=p.id(i);
         const Item& it=items[id];
         int val=opt[id];
         rowBackground(p,i,y);
-        label(63,cy-1,270,it.name,20,on ? cream : paper);
+        if(p.grouped()){
+            label(63,cy+14,550,it.hint,16,on?paper:muted,DT_LEFT,false,false);
+            cy-=12;
+        }
+        const bool child=id>=HDShading && id<=HDVignette;
+        if(child){
+            box(64,y,2,p.rowHeight(),on?water:0x385367);
+            box(64,cy,9,2,on?water:0x385367);
+        }
+        label(child?83:63,cy-1,child?250:270,it.name,20,on ? cream : paper);
         if (it.kind==Toggle) {
+            if(id==Textures) {
+                const int count=gpu::texture_count();
+                std::wstring status=!val ? L"Original artwork" :
+                    !count ? L"No PNGs loaded" : std::to_wstring(count)+(count==1?L" PNG loaded":L" PNGs loaded");
+                label(465,cy-1,179,status.c_str(),16,val && !count?gold:muted,DT_RIGHT);
+            }
             label(534,cy-1,66,val ? L"On" : L"Off",19,val ? water : muted,DT_RIGHT);
             box(551,cy-10,45,20,val ? 0x28665f : shadow);
             rect(551,cy-10,45,20,val ? 0x63b9ab : 0x718298);
@@ -284,7 +306,7 @@ struct Canvas {
     void stateCard(const Panel& p,int n) {
         using S=checkpoint::Status;
         const int x=p.inset+n*p.cardStep,y=p.rowY,m=x+p.cardW/2;
-        const bool selected=p.card==n && p.row!=Panel::Resume;
+        const bool selected=p.card==n && p.row<Panel::SlotSetting;
         const bool older=selected && p.row==Panel::Backup && p.slots[n][1].ready();
         const auto& view=p.slots[n][older];
         const bool quick=n==opt[QuickSlot];
@@ -318,7 +340,7 @@ struct Canvas {
         rect(dx-1,dy-1,pw+2,ph+2,older?gold:divider);
         label(m,y+176,pw+8,view.ready()?view.time.c_str():view.status==S::Empty?L"No save yet":L"Unavailable",
               16,older?bright:muted,DT_CENTER);
-        for (int a=0;a<Panel::Resume;++a) {
+        for (int a=0;a<Panel::SlotSetting;++a) {
             bool on=selected && p.row==a, enabled=p.available(n,a);
             const int by=p.actionY+a*p.actionH;
             const wchar_t* name=a==Panel::Save ? L"Save here" : a==Panel::Load ? L"Load state" : L"Load backup";
@@ -335,16 +357,23 @@ struct Canvas {
         }
     }
     const wchar_t* stateHint(const Panel& p) {
+        if (p.row==Panel::ProfileSetting && !p.canSwitch)
+            return L"Switch at the title screen. Enter or A renames this profile.";
+        if (p.stateOption(p.row)) return items[p.id()].hint;
         if (p.row==Panel::Resume) return L"Return to the game.";
+        if (p.row==Panel::Undo) return p.armed ?
+            L"Undo once and discard play since the load? Confirm or cancel." :
+            L"Return to the moment before the last load. Keeps all files intact.";
         if (!p.available(p.card,p.row))
             return p.row==Panel::Backup ? L"No usable backup. Saving over a slot keeps one previous state." :
                    p.row==Panel::Save ? L"This file is protected. Choose a different slot." : L"No usable state in this slot.";
         if (p.armed) return p.row==Panel::Save ?
             L"Confirm to replace this state. Your previous valid save is kept." :
-            L"Loading discards unsaved play. Confirm again or cancel.";
+            L"Confirm again to load. Undo load will keep your current position.";
         if (p.row==Panel::Backup) return L"Showing the backup. Loading it keeps the current save intact.";
         if (p.row==Panel::Save) return L"Save the paused frame here. One previous save is kept per slot.";
-        return L"Load this moment and pause. F6 changes the quick slot.";
+        return opt[PauseOnLoad] ? L"Load this moment and pause. F6 changes the quick slot." :
+                                  L"Continue from this moment. F6 changes the quick slot.";
     }
     void key(int x,int y,int dx,const wchar_t* name) {
         box(x,y-12,dx,25,0x1a2b3f);
@@ -375,10 +404,15 @@ struct Canvas {
         auto controls=p.tab==Controls?controlHint(p):std::wstring{};
         auto hint=p.failed ? L"Could not save settings. Close again to use them for this session."
                  : p.mode==Panel::Rename ? L"Type a name. Delete clears it. Leave it blank to restore the default."
-                 : p.tab==Game && p.row<p.size() && p.id()==SaveProfile && !p.canSwitch ?
-                    L"Switch at the title screen. Enter or A renames this profile."
                  : p.tab==States ? stateHint(p)
                  : p.tab==Controls ? controls.c_str()
+                 : p.grouped() && p.row<p.size() ? (p.gamepad ?
+                    L"Use the D-pad to adjust settings. B saves and resumes." :
+                    L"Click a setting or use the arrow keys. Esc saves and resumes.")
+                 : p.textureRow() && opt[Textures] && gpu::texture_count()==0 ?
+                    L"Open the folder and add pack PNGs. Return here to load them."
+                 : p.tab==Video && p.row<p.size() && p.id()==HD2D && opt[HD2D]==hd2d::Custom ?
+                    L"Adjust the effects below. Switching presets keeps your mix."
                  : p.row<p.size() ? items[p.id()].hint
                  : p.row==p.size() ? (p.armed ? L"Confirm to reset this tab. Move away to cancel." : L"Restore the defaults for this tab only.")
                  : L"Save your settings and return to the game.";
@@ -413,8 +447,15 @@ struct Canvas {
         if (p.tab==States) {
             key(160,cy,p.gamepad?30:55,p.gamepad?L"A":L"Enter");
             label(p.gamepad?198:223,cy-1,85,L"Confirm",16,muted);
-            key(310,cy,40,p.gamepad?L"B":L"Esc");
-            label(358,cy-1,95,p.armed?L"Cancel":L"Resume",16,muted);
+            if (!checkpoint::can_undo()) {
+                key(310,cy,40,p.gamepad?L"B":L"Esc");
+                label(358,cy-1,95,p.armed?L"Cancel":L"Resume",16,muted);
+            }
+        } else if (p.textureRow()) {
+            box(145,cy-21,174,42,0x1c3047);
+            rect(145,cy-21,174,42,0x64748a);
+            key(155,cy,29,p.gamepad?L"X":L"O");
+            label(195,cy-1,117,L"Open folder",17,paper);
         } else if (p.tab==Video) {
             key(149,cy,p.gamepad?29:58,p.gamepad?L"Y":L"Space");
             label(p.gamepad?186:215,cy-1,110,L"Hold to view",16,muted);
@@ -425,12 +466,13 @@ struct Canvas {
             key(170,cy,38,p.gamepad?L"B":L"Esc");
             label(217,cy-1,92,L"Resume",16,muted);
         }
-        for (int n=p.tab==States?1:0; n<2; ++n) {
-            bool on=p.tab==States ? p.row==Panel::Resume : p.row==p.size()+n;
+        for (int n=p.tab==States && !checkpoint::can_undo()?1:0; n<2; ++n) {
+            bool on=p.tab==States ? p.row==(n?Panel::Resume:Panel::Undo) : p.row==p.size()+n;
             int x=n ? 490 : 333;
             gradient(x,cy-21,140,42,on ? bright : n?0x264b54:0x1c3047,on ? brass : n?0x17333f:0x122136);
             rect(x,cy-21,140,42,on ? cream : n ? 0x68a9a7:0x64748a);
-            label(x+70,cy-1,134,n?L"Resume":p.armed?L"Confirm reset":p.tab==Controls?L"Reset preset":L"Reset tab",
+            label(x+70,cy-1,134,n?L"Resume":p.tab==States?(on && p.armed?L"Confirm undo":L"Undo load"):
+                  p.armed?L"Confirm reset":p.tab==Controls?L"Reset preset":L"Reset tab",
                   18,on?ink:n?water:paper,DT_CENTER);
         }
     }
@@ -444,7 +486,7 @@ void clear_banner() {
     if (toast) SDL_DestroyTexture(toast);
     toast=nullptr;
 }
-void banner(SDL_Renderer* r,int w,int h,const std::wstring& message,int progress) {
+void banner(SDL_Renderer* r,int w,int h,const std::wstring& message) {
     constexpr int wide=460, tall=48;
     static std::wstring last;
     if (!toast || last!=message) {
@@ -464,20 +506,10 @@ void banner(SDL_Renderer* r,int w,int h,const std::wstring& message,int progress
     float s=std::min((w-8.f)/wide,std::max(1.f,h/800.f));
     SDL_FRect box{(w-wide*s)/2,6*s,wide*s,tall*s};
     SDL_RenderTexture(r,toast,nullptr,&box);
-    if (progress>=0) {
-        SDL_FRect fill{box.x+3*s,box.y+box.h-6*s,(box.w-6*s)*progress/1000,3*s};
-        SDL_SetRenderDrawColor(r,130,227,216,255);
-        SDL_RenderFillRect(r,&fill);
-    }
 }
 
 void Panel::layout(int w,int h) {
-    // Cap the body height before scaling the whole panel. The tabs,
-    // device, headings and footer never move while the list scrolls.
-    const float base=std::clamp((w-8.f)/width,.1f,1.f);
-    int available=int((h-8)/base)-listY()-119;
-    int next=std::clamp(available/rowH,3,tab==Controls?7:9);
-    if(capacity!=next){capacity=next;dirty=true;reveal();}
+    // Every tab uses the same canvas. Only a window resize changes its bounds.
     float scale=std::min({float(w-8)/width,float(h-8)/height(),std::max(1.f,std::min(w/960.f,h/720.f))});
     scale=std::max(.1f,scale);
     float a=std::round(width*scale), b=std::round(height()*scale);
@@ -513,17 +545,16 @@ void Panel::show(SDL_Renderer* r,int w,int h) {
         Canvas c(s,width,height());
         if (!c.bits) sat_fatal("Cannot create settings canvas");
         c.header();
-        if(tab==States){
-            c.box(448,26,164,36,deep);
-            c.rect(448,26,164,36,brass);
-            c.label(530,43,152,opt.profile().c_str(),16,cream,DT_CENTER);
-        }
         c.tabs(*this);
-        if (tab==States) for (int i=0;i<3;++i) c.stateCard(*this,i);
+        if (tab==States) {
+            for (int i=0;i<3;++i) c.stateCard(*this,i);
+            for (int i=SlotSetting;i<Undo;++i) c.option(*this,i,rowTop(i));
+        }
         else {
             if(tab==Controls)c.controlsHeader(*this);
             for(int j=0;j<visible();++j){
-                int i=start()+offset+j,y=listY()+j*rowH;
+                int i=start()+offset+j,y=rowTop(i);
+                if(grouped() && (i==0 || i==2))c.group(*this,i);
                 if(tab==Controls && i<bindingRow+bindings::Commands)c.binding(*this,i,y);
                 else c.option(*this,i,y);
             }

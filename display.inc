@@ -4,6 +4,7 @@
 #include "checkpoint.h"
 #include "stair_camera.h"
 #include "gpu.h"
+#include "gpu_scene.h"
 #include "colour.h"
 #include "world_view.h"
 #include "dialogue.h"
@@ -22,20 +23,21 @@ static Clock::time_point g_base;
 static bool g_paced, inactive;
 static ui::Panel panel;
 static std::string configPath;
-static bool menuOpen, needsSave, captureDisplay;
-static bool restoring, resumePrompt;
-static Uint64 toastUntil, confirmUntil;
-static int percent = -1;
+static bool menuOpen, needsSave, captureDisplay, captureGuide;
+static gpu::TextureFilters textureFilters;
+static bool resumePrompt;
+static Uint64 toastUntil, confirmUntil, previewUntil;
 static std::wstring toastText;
 static void notice(std::wstring text, Uint64 duration=2700) {
     toastText=std::move(text);
     toastUntil=SDL_GetTicks()+duration;
 }
-static void events();
+static void events(bool loaded);
 static void audio_silence(int frames);
 static void save_shot();
 extern void ds_offset_clock(int64_t ns);
 extern void ds_limit_queue(SDL_Renderer*);
+extern bool ds_open_textures();
 
 bool host_wants_frame() { return g_win && !checkpoint::loading; }
 
@@ -78,8 +80,6 @@ static int visible_border(){
 
 static void setup_gpu() {
     world_view::connected=ui::opt[ui::Crossings]!=0;
-    world_view::fixDepth=ui::opt[ui::DepthFix]!=0;
-    world_view::continuousWater=ui::opt[ui::ContinuousWater]!=0;
     gpu::set_backgrounds(ui::opt[ui::Backgrounds]!=0);
     gpu::configure(renderer,ui::opt[ui::Resolution]!=0);
     if(ui::opt[ui::Resolution] && !gpu::available()) {
@@ -88,8 +88,14 @@ static void setup_gpu() {
         ui::opt[ui::CameraDistance]=0;
         ui::opt[ui::MotionRate]=0;
         ui::opt[ui::Transparency]=0;
-        ui::opt[ui::HDCharacters]=0;
-        ui::opt[ui::HDEnvironments]=0;
+        const bool expanded=ui::opt[ui::HD2D]==hd2d::Custom;
+        ui::opt[ui::HD2D]=hd2d::Off;
+        if(expanded && panel.tab==ui::Video){
+            if(panel.row>=ui::Textures-ui::Fullscreen)panel.row-=hd2d::Count;
+            else panel.row=std::min(panel.row,int(ui::HD2D-ui::Fullscreen));
+            panel.drag=-1;
+            panel.reveal();
+        }
         ui::opt[ui::Textures]=0;
         if(ui::opt[ui::Aspect]>=5)ui::opt[ui::Aspect]=2;
     }
@@ -152,10 +158,12 @@ static void scale2x(const Frame& f, uint32_t* out) {
 
 static void upload(const Frame& original) {
     dialogue::upload(renderer,original,ui::opt[ui::HDDialogue]!=0);
+    textureFilters.pack=ui::opt[ui::Textures];
+    textureFilters.guide=captureGuide;
     enhanced=gpu::present(ui::opt[ui::Resolution],requestedBorder,
                           ui::opt[ui::Brightness],ui::opt[ui::Filter],ui::opt[ui::CameraDistance],
                           ui::opt[ui::MotionRate]!=0,ui::opt[ui::Transparency]!=0,
-                          {ui::opt[ui::HDCharacters]!=0,ui::opt[ui::HDEnvironments]!=0,ui::opt[ui::Textures]},ui::opt[ui::Colour]);
+                          textureFilters,ui::opt[ui::Colour],ui::opt.effects());
     if(enhanced)return;
     if(ui::opt[ui::Resolution] && !gpu::available())setup_gpu();
     const Frame& f=dialogue::native(original);
@@ -250,14 +258,20 @@ static void draw_display() {
         scanlines(area, g_last->h);
     }
     if (menuOpen && !panel.preview) panel.show(renderer, w, h);
-    if (restoring || resumePrompt || SDL_GetTicks()<toastUntil)
-        ui::banner(renderer,w,h,toastText,percent);
+    if (resumePrompt || SDL_GetTicks()<toastUntil)
+        ui::banner(renderer,w,h,toastText);
+    else if(menuOpen && panel.preview && panel.effectsRow() && !captureDisplay && SDL_GetTicks()<previewUntil){
+        const auto& item=ui::items[panel.id()];
+        int value=ui::opt[panel.id()];
+        const std::wstring setting=panel.slider()?std::to_wstring(value)+L"%":item.values[value];
+        ui::banner(renderer,w,h,std::wstring(item.name)+L"   \u00b7   "+setting);
+    }
     if (captureDisplay) {
         auto path = g_cfg.out + "/display-" + std::to_string(sat_vblanks()) + ".png";
         SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
         if (surface && SDL_SavePNG(surface, path.c_str())) {
             sat_note("picture saved: %s", path.c_str());
-            if(ui::opt[ui::Textures]==2 && enhanced && (!menuOpen || panel.preview)){
+            if(captureGuide && enhanced && (!menuOpen || panel.preview)){
                 const auto n=sat_vblanks();
                 if(gpu::inspect_textures(g_cfg.out,n,area,w,h))
                     notice(L"Texture guide saved   \u00b7   textures-"+std::to_wstring(n)+L".html");
@@ -265,7 +279,7 @@ static void draw_display() {
             }
         }else sat_note("Cannot save picture: %s", SDL_GetError());
         if (surface) SDL_DestroySurface(surface);
-        captureDisplay = false;
+        captureDisplay=captureGuide=false;
     }
     SDL_RenderPresent(renderer);
 }
@@ -273,18 +287,43 @@ static void draw_display() {
 void host_present(const Frame& frame) {
     if (!g_win || checkpoint::loading) return;
     g_last = &frame;
+    const bool loaded=checkpoint::just_loaded;
+    if (loaded) {
+        checkpoint::just_loaded=false;
+        // Keep the host devices. Discard only data derived from the old
+        // timeline before the first upload, including any queued samples.
+        gpu::reset();
+        dialogue::begin(false);
+        ui::clear_startup();
+        confirmUntil=0;
+        captureDisplay=captureGuide=false;
+        const auto source=checkpoint::source;
+        const bool failed=source==checkpoint::Source::Recovery;
+        if (!failed) {
+            menuOpen=false;
+            panel.clear();
+        }
+        resumePrompt=!failed && ui::opt[ui::PauseOnLoad];
+        auto message=std::wstring(source==checkpoint::Source::Backup ? L"Backup " : L"Slot ")+
+                     std::to_wstring(checkpoint::slot)+L" loaded";
+        if (source==checkpoint::Source::Undo) message=L"Load undone";
+        if (failed) message=L"State rejected. Current game kept.";
+        if (resumePrompt) message+=L"   \u00b7   Space or A to resume";
+        notice(std::move(message),resumePrompt ? 0 : failed ? 2700 : 1200);
+        if (g_audio) {
+            SDL_ClearAudioStream(g_audio);
+            audio_silence(2205);
+        }
+    }
     upload(frame);
-    if (checkpoint::just_loaded) {
-        checkpoint::ready();
-        resumePrompt=true;
-        notice(std::wstring(checkpoint::load_backup ? L"Backup " : L"Slot ")+std::to_wstring(checkpoint::slot)+L" loaded   \u00b7   Space or A to resume",0);
-        if (!SDL_getenv("DS_TEST_WINDOW")) {
+    if (loaded) {
+        // Only a direct command-line launch starts with a hidden window.
+        if ((SDL_GetWindowFlags(g_win)&SDL_WINDOW_HIDDEN) && !SDL_getenv("DS_TEST_WINDOW")) {
             SDL_ShowWindow(g_win);
             SDL_RaiseWindow(g_win);
         }
-        if (g_audio) audio_silence(2205);
         g_base = Clock::now() - std::chrono::nanoseconds(sat_now());
     }
-    events();
+    events(loaded);
     draw_display();
 }

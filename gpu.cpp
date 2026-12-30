@@ -14,6 +14,7 @@
 #include "dialogue.h"
 #include "saturn.h"
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <cstdio>
 #include <memory>
@@ -92,6 +93,11 @@ struct PlaneTexture {
         return true;
     }
 };
+struct LocalLight {
+    float x,y,z,radius;
+    float r,g,b,glow;
+    float dx,dy,dz,invLength2;
+};
 struct Params {
     unsigned w,h,scale,border,light,filter,transparency,count;
     PlanePose plane;
@@ -99,16 +105,85 @@ struct Params {
     unsigned overlaps,dialogueFont;
     unsigned first=0,reserved=0,scenery=0,sourceBorder=0;
     colour::Mix mix{};
+    float effects[hd2d::Count]{},focusDepth=0,focal=0;
+    float projection=0;
+    unsigned sources=0,pad[2]{};
+    LocalLight lights[128]{};
+    unsigned bins[8][16][4]{};
 };
-static_assert(sizeof(Params)==160);
+static_assert(hd2d::Count==10 && sizeof(Params)==8416);
+
+// Use the captured camera, including half-field motion. View space
+// distances are in world units and do not change with resolution or zoom.
+static void scene_lights(Params& p,const Scene& scene,const Scene* next){
+    auto view=[](const Scene& s,const Fixture& l){
+        const float x=l.x-s.eye[0],y=l.y-s.eye[1]+s.correction,z=l.z-s.eye[2];
+        const auto& a=s.basis;
+        const float u=l.alongX/65536.f,v=l.alongZ/65536.f;
+        return LocalLight{(x*a[0]+y*a[3]+z*a[6])/65536.f,-(x*a[1]+y*a[4]+z*a[7])/65536.f,
+                          (x*a[2]-y*a[5]+z*a[8])/65536.f,l.radius,l.r,l.g,l.b,l.glow,
+                          u*a[0]+v*a[6],-u*a[1]-v*a[7],u*a[2]+v*a[8],
+                          1.f/std::max(1,l.alongX*l.alongX+l.alongZ*l.alongZ)};
+    };
+    for(const auto& l:scene.lights){
+        auto light=view(scene,l);
+        if(next){
+            Fixture other=l;
+            if(next->location!=scene.location){
+                other.x-=scene.shift[0];other.y-=scene.shift[1];other.z-=scene.shift[2];
+            }
+            auto b=view(*next,other);
+            light.x=(light.x+b.x)*.5f;light.y=(light.y+b.y)*.5f;light.z=(light.z+b.z)*.5f;
+            light.dx=(light.dx+b.dx)*.5f;light.dy=(light.dy+b.dy)*.5f;light.dz=(light.dz+b.dz)*.5f;
+        }
+        if(light.z<=0)continue;
+        // A room can have over a hundred luminous faces. Bound each
+        // segment and its spill in screen tiles before the pixel pass.
+        const float r=std::max(light.radius,6*light.glow)+std::abs(l.alongX)+std::abs(l.alongZ);
+        auto edge=[&](float v,unsigned pixels,int bins,bool upper){
+            float side=v+(upper?r:-r);
+            float z=std::max(1.f,light.z+(((side>0)==upper)?-r:r));
+            return int(std::floor((.5f+(p.projection*side/z-.5f)/pixels)*bins));
+        };
+        int x0=std::max(0,edge(light.x,p.w,16,false)),x1=std::min(15,edge(light.x,p.w,16,true));
+        int y0=std::max(0,edge(light.y,p.h,8,false)),y1=std::min(7,edge(light.y,p.h,8,true));
+        if(x0>x1 || y0>y1)continue;
+        if(p.sources==std::size(p.lights))break;
+        const unsigned j=p.sources++;
+        p.lights[j]=light;
+        for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)
+            p.bins[y][x][j/32]|=1u<<(j%32);
+    }
+}
+
+// Backdrops, combat scenery and sprites have a valid drawing distance
+// even when they opt out of the terrain depth test. Fit reciprocal depth
+// across both diagonals without changing any of their draw priorities.
+static void receiver_plane(Quad& q,const Anchor& a,int scale){
+    const auto& z=a.depth;
+    if(*std::min_element(z.begin(),z.end())<16 || *std::max_element(z.begin(),z.end())>=3072)return;
+    const float k=(q.ctrl&(1u<<17))?1.f:float(scale);
+    const float ax=(q.p[2].x-q.p[0].x)*k,ay=(q.p[2].y-q.p[0].y)*k;
+    const float bx=(q.p[3].x-q.p[1].x)*k,by=(q.p[3].y-q.p[1].y)*k;
+    const float det=ax*by-bx*ay;
+    if(std::abs(det)>=1){
+        const float da=1.f/z[2]-1.f/z[0],db=1.f/z[3]-1.f/z[1];
+        q.receiver[0]=(da*by-db*ay)/det;
+        q.receiver[1]=(ax*db-bx*da)/det;
+    }
+    for(int j=0;j<4;++j)
+        q.receiver[2]+=.25f*(1.f/z[j]-k*(q.p[j].x*q.receiver[0]+q.p[j].y*q.receiver[1]));
+}
 struct Device {
     SDL_Renderer* renderer=nullptr;
     SDL_Texture *texture=nullptr;
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11ComputeShader> raster,composite,depthPass,compact;
+    ComPtr<ID3D11ComputeShader> prepareScene,glowPass,focusPass,lightScene,scaleScene;
     ComPtr<ID3D11Buffer> constants,hits;
     ComPtr<ID3D11UnorderedAccessView> output,depth,meshDepth,actorDepth,closest;
+    ComPtr<ID3D11UnorderedAccessView> resolved,lit,glow;
     ComPtr<ID3D11Texture2D> image,destination;
     Input commands,rows,texels,background,registers,cram;
     Input atlas;
@@ -127,15 +202,16 @@ struct Device {
     bool lastMotion=false,lastHalf=false;
     TextureFilters lastFilters;
     bool hasMesh=false,hasOverlaps=false,hasScenery=false,lastTransparency=false;
+    bool lastSoftShadows=false;
     bool announced=false;
     ~Device(){if(texture)SDL_DestroyTexture(texture);}
 
     // Allocate optional layers on first use. Mesh needs colour and effects,
     // while an occlusion correction only needs the actor's colour and rank.
-    bool createLayer(ComPtr<ID3D11UnorderedAccessView>& view,UINT planes){
+    bool createLayer(ComPtr<ID3D11UnorderedAccessView>& view,UINT planes,UINT pixels=0){
         D3D11_BUFFER_DESC desc{};
         hits->GetDesc(&desc);
-        desc.ByteWidth=capacity*planes*sizeof(uint32_t);
+        desc.ByteWidth=(pixels?pixels:capacity)*planes*sizeof(uint32_t);
         ComPtr<ID3D11Buffer> buffer;
         return SUCCEEDED(dev->CreateBuffer(&desc,nullptr,&buffer)) &&
                SUCCEEDED(dev->CreateUnorderedAccessView(buffer.Get(),nullptr,&view));
@@ -151,6 +227,9 @@ struct Device {
             return SUCCEEDED(dev->CreateComputeShader(code,sizeof code,nullptr,&result));
         };
         if(!make(rasterCode,raster) || !make(compositeCode,composite) ||
+           !make(prepareSceneCode,prepareScene) || !make(glowPassCode,glowPass) ||
+           !make(focusPassCode,focusPass) ||
+           !make(lightSceneCode,lightScene) || !make(scaleSceneCode,scaleScene) ||
            !make(depthPassCode,depthPass) || !make(compactCode,compact))return false;
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth=sizeof(Params);
@@ -166,6 +245,7 @@ struct Device {
     bool resize_layers(UINT pixels){
         if(capacity==pixels && depth)return true;
         meshDepth.Reset();actorDepth.Reset();closest.Reset();depth.Reset();hits.Reset();
+        resolved.Reset();lit.Reset();glow.Reset();
         capacity=pixels;
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth=capacity*2*sizeof(uint32_t);
@@ -255,7 +335,14 @@ struct Device {
             Quad q=input.commands[i];
             const bool widen=view!=100 && (q.ctrl&projected);
             const int kind=q.ctrl&15;
-            const bool inspect=filters.pack==2 || !pack.files.empty();
+            // Preserve material identity for a paused preset change. Bits
+            // 24..27 already hold the terrain edge mask used by raster().
+            if((q.ctrl&projected) && kind==1){
+                const auto& a=input.anchors[i];
+                if(a.actor)q.ctrl|=1u<<28;
+                else if(a.key && uint32_t(a.key)==0 && (q.mode&0x8001))q.ctrl|=1u<<29;
+            }
+            const bool inspect=filters.guide || !pack.files.empty();
             const bool sprite=(filters.characters || inspect) && (q.ctrl&projected) && kind==1 &&
                              input.anchors[i].actor && (q.mode&~4u)==8 && rgbTable(input,q,14);
             // World faces have end codes disabled, so entry 15 is a colour.
@@ -297,10 +384,12 @@ struct Device {
                 if(detail && !project){v.x=v.x*scale+scale/2;v.y=v.y*scale+scale/2;}
             }
             if(l>=(352+2*border)*unit || r<0 || t>=height*unit || bot<0)continue;
+            if((q.ctrl&projected) && (kind==1 || !q.inverse[0]))
+                receiver_plane(q,input.anchors[i],scale);
             auto len=[](Point x,Point y){return std::max(std::abs(x.x-y.x),std::abs(x.y-y.y));};
             const int count=1+std::max(len(a,d),len(b,c));
             if(count>2048*scale+1)continue;
-            if(key)pack.record(q,*key,detail?1:scale);
+            if(key && filters.guide)pack.record(q,*key,detail?1:scale);
             unsigned id=unsigned(list.size())<<16;
             for(int i=0;i<count;i++)spans.push_back(id|i);
             hasMesh|=(q.mode&256)!=0;
@@ -355,25 +444,29 @@ struct Device {
         return !spans.empty();
     }
 
-    SDL_Texture* draw(int s,int m,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex) {
-        const Scene& scene=*layers.scene;
-        if(pack.mode!=filters.pack){
-            atlas={};
-            try{
-                auto pixels=pack.open(filters.pack);
-                if(!pack.files.empty()){
-                    if(atlas.create(dev.Get(),4,UINT(pixels.size())))
-                        atlas.send(ctx.Get(),pixels.data(),UINT(pixels.size()*4));
-                    else {
-                        sat_note("Texture pack unavailable. Using original artwork.");
-                        pack.files.clear();
-                    }
+    // F1 can change packs on the title screen before any 3D scene exists.
+    void select_pack(int mode){
+        if(pack.mode==mode)return;
+        atlas={};
+        last=0;
+        try{
+            auto pixels=pack.open(mode);
+            if(!pack.files.empty()){
+                if(atlas.create(dev.Get(),4,UINT(pixels.size())))
+                    atlas.send(ctx.Get(),pixels.data(),UINT(pixels.size()*4));
+                else {
+                    sat_note("Texture pack unavailable. Using original artwork.");
+                    pack.files.clear();
                 }
-            }catch(const std::exception& e){
-                pack.files.clear();
-                sat_note("Texture pack unavailable: %s",e.what());
             }
+        }catch(const std::exception& e){
+            pack.files.clear();
+            sat_note("Texture pack unavailable: %s",e.what());
         }
+    }
+
+    SDL_Texture* draw(int s,int m,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex,const hd2d::Mix& effects) {
+        const Scene& scene=*layers.scene;
         const int view=scene.exploring && unsigned(distance)<viewPercent.size()?viewPercent[distance]:100;
         const bool half=motion && !layers.motion.empty();
         const bool changed=last!=scene.serial || s!=int(lastScale) || m!=int(lastMargin) ||
@@ -389,6 +482,17 @@ struct Device {
             failed=true;return nullptr;
         }
         const bool alpha=transparency && hasMesh;
+        const bool hd=scene.world && effects!=hd2d::Mix{};
+        const bool bloom=hd && effects[hd2d::Bloom]>0;
+        const bool focus=hd && scene.outdoors && scene.focusDepth && effects[hd2d::Focus]>0;
+        const bool soft=hd && effects[hd2d::Contact]>0;
+        const bool scale2x=hd && filter==2;
+        if((hd && !resolved && !createLayer(resolved,2)) ||
+           ((focus || scale2x) && !lit && !createLayer(lit,2)) ||
+           (bloom && !glow && !createLayer(glow,1,maxWidth*height/4))){
+            sat_note("GPU: cannot allocate HD-2D layers");
+            failed=true;return nullptr;
+        }
         if(hasScenery && !closest && !createLayer(closest,1)){
             sat_note("GPU: cannot allocate scenery depth buffer");
             failed=true;return nullptr;
@@ -401,10 +505,18 @@ struct Device {
             sat_note("GPU: cannot allocate actor buffer");
             failed=true;return nullptr;
         }
-        const bool dirty=changed || alpha!=lastTransparency;
+        const bool dirty=changed || alpha!=lastTransparency || soft!=lastSoftShadows;
         Params params{w,h,unsigned(s),unsigned(m),unsigned(light),unsigned(filter),unsigned(alpha),unsigned(spans.size()),{},0,0,{}};
         params.sourceBorder=layers.side;
         params.mix=colour::preset(colourIndex);
+        if(hd){
+            for(int i=0;i<hd2d::Count;++i)params.effects[i]=effects[i]*.01f;
+            params.focusDepth=scene.focusDepth;
+            if(!focus)params.effects[hd2d::Focus]=0;
+            params.focal=std::clamp(scene.focal,64,4096);
+            params.projection=params.focal*s*100.f/view;
+            if(effects[hd2d::Lights])scene_lights(params,scene,half?layers.next:nullptr);
+        }
         params.overlaps=hasOverlaps;
         params.scenery=hasScenery;
         // A held image uses the rank mapping from its last dispatch.
@@ -453,8 +565,9 @@ struct Device {
             params.lens && plane.hasSky?skyMap.view.Get():nullptr,atlas.view.Get()};
         c->CSSetShaderResources(0,9,read);
         ID3D11UnorderedAccessView* write[]={depth.Get(),output.Get(),alpha?meshDepth.Get():nullptr,
-                                           hasOverlaps?actorDepth.Get():nullptr,hasScenery?closest.Get():nullptr};
-        c->CSSetUnorderedAccessViews(0,5,write,nullptr);
+            hasOverlaps?actorDepth.Get():nullptr,hasScenery?closest.Get():nullptr,
+            hd?resolved.Get():nullptr,(scale2x||focus)?lit.Get():nullptr,bloom?glow.Get():nullptr};
+        c->CSSetUnorderedAccessViews(0,8,write,nullptr);
         if(dirty){
             UINT zero[4]{};
             c->ClearUnorderedAccessViewUint(depth.Get(),zero);
@@ -483,16 +596,30 @@ struct Device {
             lastMotion=motion;lastHalf=half;
             lastFilters=filters;
             lastTransparency=alpha;
+            lastSoftShadows=soft;
         }
-        c->CSSetShader(composite.Get(),nullptr,0);
-        c->Dispatch((w+7)/8,(h+7)/8,1);
+        auto pass=[&](ID3D11ComputeShader* shader){
+            c->CSSetShader(shader,nullptr,0);
+            c->Dispatch((w+7)/8,(h+7)/8,1);
+        };
+        if(!hd)pass(composite.Get());
+        else {
+            pass(prepareScene.Get());
+            if(bloom){
+                c->CSSetShader(glowPass.Get(),nullptr,0);
+                c->Dispatch((w/s+15)/16,(h/s+15)/16,1);
+            }
+            if(focus)pass(focusPass.Get());
+            pass(lightScene.Get());
+            if(scale2x)pass(scaleScene.Get());
+        }
         ID3D11ShaderResourceView* empty[9]{};
-        ID3D11UnorderedAccessView* none[5]{};
+        ID3D11UnorderedAccessView* none[8]{};
         ID3D11Buffer* clear=nullptr;
         c->CSSetShaderResources(0,9,empty);
         ID3D11SamplerState* noSampler=nullptr;
         c->CSSetSamplers(0,1,&noSampler);
-        c->CSSetUnorderedAccessViews(0,5,none,nullptr);
+        c->CSSetUnorderedAccessViews(0,8,none,nullptr);
         c->CSSetConstantBuffers(0,1,&clear);
         c->CSSetShader(nullptr,nullptr,0);
         c->CopyResource(destination.Get(),image.Get());
@@ -528,23 +655,26 @@ void configure(SDL_Renderer *r,bool enable) {
     world_view::enabled=next;
 }
 bool available(){return device!=nullptr;}
+int texture_count(){return device ? int(device->pack.files.size()) : 0;}
+void reload_textures(){
+    if(device && device->pack.mode){
+        device->select_pack(0);
+        device->select_pack(1);
+    }
+}
 void set_backgrounds(bool enable){smoothPlanes=enable;}
 #include "texture_guide.inc"
 void set_margin(int border){
     captureMargin=std::clamp(border,standardMargin,maxMargin);
 }
-SDL_Texture* present(int scale,int border,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex){
-    if(device && !filters.pack && device->pack.mode && (!world_view::enabled || !layers.scene)){
-        device->atlas={};
-        device->pack.open(0);
-        device->last=0;
-    }
+SDL_Texture* present(int scale,int border,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex,const hd2d::Mix& effects){
+    if(device)device->select_pack(world_view::enabled ? filters.pack : 0);
     if(!world_view::enabled || !device || !layers.scene)return nullptr;
     if(scale<2)filters.characters=filters.environments=false;
     // A paused preview can ask for a wider picture than the last field.
     // Keep it intact until the wider background has been sampled.
     int side=std::clamp(border,0,layers.side);
-    auto result=device->draw(std::clamp(scale,1,4),side,light,filter,distance,motion,transparency,filters,colourIndex);
+    auto result=device->draw(std::clamp(scale,1,4),side,light,filter,distance,motion,transparency,filters,colourIndex,effects);
     if(device->failed){
         sat_note("GPU: display texture unavailable, reverting to native output (%s)",SDL_GetError());
         invalidate();attempted=true;

@@ -53,6 +53,10 @@ struct PlatformPose {
     uint32_t placement;
     Position pos;
 };
+struct PreviewModel {
+    unsigned model;
+    Position pos;
+};
 struct Table {
     Position actors[96]{};
     Box moving[96]{};
@@ -65,6 +69,10 @@ struct Table {
     std::array<int,3> origin{};
     int neighbour=-1,correction=0;
     int focal=0;
+    uint16_t focusDepth=0;
+    bool outdoors=false;
+    std::vector<Fixture> lights;
+    std::vector<PreviewModel> previewModels;
     Water water=Water::Local;
     bool companionPalette=false;
     std::vector<PlatformPose> platforms;
@@ -89,6 +97,26 @@ size_t cursor;
 bool inWorld;
 uint64_t key(uint32_t object,uint32_t face) {
     return (uint64_t(object)<<32)|face;
+}
+
+// Recover the face normal from the two diagonals before any display
+// scaling. A broad upper-left key matches the sprite shading. Keep
+// nearly edge-on or degenerate faces neutral if their winding is unclear.
+unsigned light_facing(const Quad& q,const std::array<uint16_t,4>& z,int focal){
+    if(focal<64 || focal>4096)return 32;
+    struct Vec {float x,y,z;};
+    auto vertex=[&](int i){
+        float k=float(z[i])/focal;
+        return Vec{(q.p[i].x-176)*k,(q.p[i].y-120)*k,float(z[i])};
+    };
+    auto sub=[](Vec a,Vec b){return Vec{a.x-b.x,a.y-b.y,a.z-b.z};};
+    const Vec a=vertex(0),u=sub(vertex(2),a),v=sub(vertex(3),vertex(1));
+    const Vec n{u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+    float length=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
+    float facing=a.x*n.x+a.y*n.y+a.z*n.z;
+    if(length<1 || std::abs(facing)<.02f*a.z*length)return 32;
+    float key=(.48f*n.x+.8f*n.y+.34f*n.z)/(facing>0?length:-length);
+    return unsigned(std::clamp(32+int(std::round((key-.46f)*42)),0,63));
 }
 
 // A number of terrain models share the first corner of a long edge
@@ -340,11 +368,14 @@ void queue(uint32_t cmd,uint32_t depth,uint32_t object,uint32_t face,uint32_t de
             a.actor=object>=0x060DEF00 && object<0x060E4F00 && !(object&255)
                     && (ld8(object+9)&8);
             if(a.actor)pending.actors[(object-0x060def00)>>8]=position(object);
+            if(depth<3071)a.depth.fill(uint16_t(depth));
+            if(object==0x060def00 && depth<3071)pending.focusDepth=uint16_t(depth);
         } else {
             a={key(object,face),{}};
             // R12 still points to the unsorted corner depths. A force-back
             // face is an intentional backdrop and keeps the game's priority.
-            if(depths && depth<3071)
+            a.backdrop=depth>=3071;
+            if(depths)
                 for(int i=0;i<4;++i)a.depth[i]=ld16(depths+2*i);
             // Dynamic scenery stores its world bounds after the pose data.
             const unsigned index=(object-0x060def00u)>>8;
@@ -404,7 +435,8 @@ static void extra_face(gpu::Quad q,const int (&z)[4],uint32_t obj,uint32_t owner
     q.h=((desc&63)+1)*2;
     q.limitX=q.right=351;q.limitY=q.bottom=239;
     pending.sides.push_back({{depth,slot},q,{key(owner,obj),{}}});
-    if(depth<3071)for(int i=0;i<4;++i)pending.sides.back().anchor.depth[i]=uint16_t(z[i]);
+    pending.sides.back().anchor.backdrop=depth>=3071;
+    for(int i=0;i<4;++i)pending.sides.back().anchor.depth[i]=uint16_t(z[i]);
 }
 
 void outside(uint32_t addr,uint32_t obj,uint32_t depths,uint32_t owner) {
@@ -498,6 +530,7 @@ void outside_model(uint32_t owner,bool second) {
 }
 
 #include "gpu_crossing.inc"
+#include "gpu_lights.inc"
 
 void upload(uint32_t source) {
     if(source==0x060e9700 && pending.world){
@@ -516,8 +549,9 @@ void upload(uint32_t source) {
         ready.period=ld8(0x060FDC53);
         ready.correction=stair_camera::pending;
         ready.focal=ld16(0x060de010);
-        if(ready.crossing)for(unsigned i=0;i<9;++i)ready.basis[i]=int32_t(ld32(0x060de014+4*i));
+        for(unsigned i=0;i<9;++i)ready.basis[i]=int32_t(ld32(0x060de014+4*i));
         for(int i=0;i<3;++i)ready.eye[i]=int16_t(ld16(0x060DE038+2*i));
+        capture_lights(ready);
     }
     if(ready.exploring){
         auto record=[](const Anchor& a){
@@ -571,7 +605,7 @@ bool sample_motion(const Scene& from,const Scene& to,std::vector<Travel>& motion
             delta[j]+=double(i==1 && j==2?-d:d)*from.basis[i*3+j]/65536.;
     }
     auto continueFace=[&](const Anchor& a,const Quad& q,Travel& step){
-        if(!translate || !a.placement || (q.ctrl&15)!=2)return false;
+        if(!translate || !a.placement || a.backdrop || (q.ctrl&15)!=2)return false;
         for(int j=0;j<4;++j){
             const auto z=a.depth[j];
             if(z<32 || z>=3071 || z+delta[2]<32)return false;
@@ -677,10 +711,12 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
     if(recording && !commands.empty()) {
         insert({0,1024},x,y);
         if(!recording)return;
+        drawing->basis=ready.basis;
+        drawing->focal=ready.focal;
+        drawing->outdoors=ready.outdoors;
+        drawing->lights=ready.lights;
         if(ready.crossing){
             drawing->shift=ready.shift;
-            drawing->basis=ready.basis;
-            drawing->focal=ready.focal;
             size_t write=0;
             for(size_t i=0;i<commands.size();++i){
                 const auto owner=uint32_t(anchors[i].key>>32);
@@ -698,9 +734,11 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
                 for(size_t i=0;i<commands.size();++i){
                     auto& q=commands[i];
                     const auto& z=anchors[i].depth;
-                    if((q.ctrl&worldTexture) && *std::min_element(z.begin(),z.end())>0 &&
-                       *std::max_element(z.begin(),z.end())<3072)
+                    if((q.ctrl&worldTexture) && !anchors[i].backdrop && *std::min_element(z.begin(),z.end())>0 &&
+                       *std::max_element(z.begin(),z.end())<3072){
+                        q.lightFacing=light_facing(q,z,ready.focal);
                         for(int j=0;j<4;++j)q.inverse[j]=1.f/z[j];
+                    }
                 }
                 join_terrain(tex);
                 join_platforms();
@@ -710,6 +748,7 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
         drawing->commands.swap(commands);
         drawing->anchors.swap(anchors);
         drawing->location=ready.location;
+        drawing->focusDepth=ready.exploring?ready.focusDepth:0;
         drawing->water=ready.water;
         drawing->eye=ready.eye;
         drawing->origin=ready.origin;
@@ -754,6 +793,7 @@ bool prepare(bool normal,uint64_t field){
 }
 void reset(){
     pending=Table{};ready=Table{};recording=false;
+    world_view::crossing::bank={};
     shadowActors.fill(0);
     layers.scene=layers.next=nullptr;shown=drawing=nullptr;
     layers.motion.clear();

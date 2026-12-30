@@ -1,7 +1,7 @@
 """Append save-state visitors to the private copies of the pinned Saturn services.
 
 Each visitor lives in the device's translation unit so private state stays private.
-Only values that live across a vertical blank belong here. The host recreates
+Only values that live across a vertical blank belong here. The host retains
 audio and video devices, the mounted disc, lookup tables and diagnostic logs.
 """
 from pathlib import Path
@@ -56,6 +56,7 @@ VISITORS = {
     a(g_ireg,g_oreg,g_sr,g_sf,g_port,g_smem,g_irq,g_peri_pending,g_area,
       g_host_vblank,g_host_pressed);
     // Do not save host scripts, input history, bindings or physical devices.
+    if (a.reading) { g_script_pos=0; g_script_pressed=0; }
     """,
     "cdblock.cpp": """
     a(g_block,g_filter,g_cddev,g_lastbuf,g_hirq,g_hmask,g_cr,g_out,g_cmd_busy,
@@ -118,7 +119,7 @@ VISITORS = {
     "sound.cpp": """
     a(g_on,g_samples,g_debt,g_peak_frames);
     // Musashi's data fields precede the host cycle tables and callbacks.
-    // Copy only those fields, keeping the freshly initialized native pointers.
+    // Copy only those fields, keeping the live native pointers.
     a.block(ds_m68k_data(),ds_m68k_size());""",
     "scsp.cpp": """
     a(g_sound_ram,g_com,g_timer,g_scieb,g_scipd,g_scilv,g_mcieb,g_mcipd,g_main_line,

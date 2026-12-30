@@ -5,6 +5,7 @@
 #include <shellapi.h>
 #include <d3d11.h>
 #include <SDL3/SDL_render.h>
+#include <SDL3/SDL_filesystem.h>
 #include "saturn.h"
 #include "checkpoint.h"
 #include "stair_camera.h"
@@ -19,8 +20,17 @@ namespace fs = std::filesystem;
 int ds_run(int argc, char** argv);
 static bool interactive;
 static bool remember;
-static bool restoreLog;
 static fs::path selection;
+
+bool ds_open_textures() {
+    const auto base=SDL_GetBasePath();
+    if (!base) return false;
+    const auto dir=fs::u8path(base)/"Textures";
+    std::error_code error;
+    fs::create_directory(dir,error);
+    if (error || !fs::is_directory(dir,error)) return false;
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",dir.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32;
+}
 
 // Don't let the Windows renderer build up extra frames of presentation lag.
 void ds_limit_queue(SDL_Renderer* renderer) {
@@ -47,7 +57,7 @@ static std::string utf8(const fs::path& path) {
 
 static void error(const char* message) {
     std::fprintf(stderr, "%s\n", message);
-    if (interactive && !checkpoint::from_menu) MessageBoxA(nullptr, message, "Dark Savior", MB_OK | MB_ICONERROR);
+    if (interactive) MessageBoxA(nullptr, message, "Dark Savior", MB_OK | MB_ICONERROR);
 }
 
 void ds_fatal_dialog() {
@@ -97,12 +107,6 @@ bool ds_open_disc(const std::string& file,void (*prepare)()=nullptr) {
         prepare();
         valid=scan.get();
     } else valid=validate();
-    if(checkpoint::from_menu){
-        if(!checkpoint::await_confirmation())return false;
-        // Cancelling a prepared load must leave the current player's log intact.
-        if(restoreLog && std::freopen("last-restore.log","w",stderr))
-            std::setvbuf(stderr,nullptr,_IONBF,0);
-    }
     if (!valid) {
         error("Data check failed. This build needs unmodified USA MK-81304 V1.000 game data.");
         return false;
@@ -142,20 +146,16 @@ static int launch() {
             if (checkpoint::epoch<=0 || checkpoint::epoch>=32503400000LL) return 2;
             continue;
         }
-        if (a == L"--restore-slot" || a == L"--restore-backup" || a == L"--checkpoint-channel" || a == L"--checkpoint-at" || a == L"--slot") {
+        if (a == L"--restore-slot" || a == L"--restore-backup" || a == L"--checkpoint-at" || a == L"--slot") {
             if (++i == argc) { LocalFree(args); return 2; }
             std::wstring value=args[i];
-            if (a == L"--checkpoint-channel") {
-                if (value.empty() || value.size()>64 || value.find_first_not_of(L"0123456789-")!=std::wstring::npos) return 2;
-                checkpoint::channel=utf8(value);
-                checkpoint::from_menu=true;
-            } else if (a == L"--checkpoint-at") checkpoint::save_at=std::stoull(value);
+            if (a == L"--checkpoint-at") checkpoint::save_at=std::stoull(value);
             else {
                 if (value.size()!=1 || value[0]<L'1' || value[0]>L'3') return 2;
                 checkpoint::slot=int(value[0]-L'0');
                 if (a == L"--restore-slot" || a == L"--restore-backup") {
                     checkpoint::loading=true;
-                    checkpoint::load_backup=a == L"--restore-backup";
+                    checkpoint::source=a == L"--restore-backup" ? checkpoint::Source::Backup : checkpoint::Source::Slot;
                 }
             }
             continue;
@@ -180,13 +180,11 @@ static int launch() {
     }
     LocalFree(args);
     if (checkpoint::epoch && !headless) return 2;
-    if (checkpoint::from_menu && (check || headless || !checkpoint::join_request()))return 1;
     interactive = !headless && !check && !std::getenv("DS_TEST_WINDOW");
     if (!selection.empty()) selection = fs::absolute(selection);
     wchar_t self[32768]{};
     const auto length=GetModuleFileNameW(nullptr, self, 32768);
     if(!length || length>=32768)return 2;
-    checkpoint::executable=utf8(fs::path(self));
     fs::path home = fs::path(self).parent_path();
     if (!custom_out) {
         fs::current_path(home);
@@ -197,7 +195,7 @@ static int launch() {
         std::string path;
         if (std::getline(config, path) && !path.empty()) selection = fs::u8path(path);
     }
-    if (interactive && !checkpoint::from_menu && (choose || selection.empty() || !fs::is_regular_file(selection))) {
+    if (interactive && (choose || selection.empty() || !fs::is_regular_file(selection))) {
         selection = pick_image();
         remember = true;
         if (selection.empty()) return 0;
@@ -209,8 +207,7 @@ static int launch() {
     if (!interactive || custom_out) remember = false;
     if (check) return ds_open_disc(utf8(selection)) ? 0 : 2;
     if (!custom_out) fs::create_directories(headless ? "checks" : "saves");
-    restoreLog=interactive && !custom_out && checkpoint::from_menu;
-    const char* log=restoreLog ? "NUL" : checkpoint::loading ? "last-restore.log" : "last-run.log";
+    const char* log=checkpoint::loading ? "last-restore.log" : "last-run.log";
     if (interactive && !custom_out && std::freopen(log, "w", stderr))
         std::setvbuf(stderr, nullptr, _IONBF, 0);
     pass.insert(pass.end(), {"--cue", utf8(selection)});

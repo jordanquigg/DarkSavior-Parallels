@@ -12,14 +12,9 @@ extern bool ds_commit_save(const char*, const char*);
 namespace settings {
 const Item items[Count] = {
     {"pause_inactive", L"Pause when inactive", L"Stop the game and its timers when you switch windows.", 1},
-    {"skip_intro", L"Skip opening movie", L"Go straight to the title sequence on the next launch.", 0},
     {"screenshot", L"F12 screenshots", L"Save the original frame or the full display with video effects.", 0,
         Choices, 0, 1, {L"Original", L"As displayed"}},
-    {"quick_slot", L"Save state slot", L"F5 saves here. F6 changes slot. Press F9 twice to load.", 0,
-        Choices, 0, 2, {L"Slot 1", L"Slot 2", L"Slot 3"}},
-    {"prepare_load", L"Prepare state loads", L"Start graphics setup while you confirm a load. Off waits for confirmation.", 1},
-    {"save_profile", L"Save profile", L"Left / Right switches files. Enter or A renames with the keyboard.", 0,
-        Choices, 0, checkpoint::profile_count-1},
+    {"skip_intro", L"Skip opening movie", L"Go straight to the title sequence on the next launch.", 0},
     {"startup_style", L"Startup style", L"Choose the original title and file menu or the PC redesign.", 1,
         Choices, 0, 1, {L"Original", L"Parallels"}},
     {"fullscreen", L"Display mode", L"Switch with F11 or Alt + Enter. Drag a window edge to resize.", 0,
@@ -41,17 +36,24 @@ const Item items[Count] = {
     {"motion_rate", L"3D motion", L"60 FPS smooths movement on the GPU. Game speed stays the same.",
         0, Choices, 0, 1, {L"Original", L"60 FPS"}},
     {"true_transparency", L"True transparency", L"Blend glass and light effects. Off keeps the original checkerboard.", 0},
-    {"hd_characters", L"HD characters", L"Smooth character sprites only. Uses GPU 2x or higher.", 0},
-    {"hd_environments", L"HD environments", L"Smooth textures on 3D scenery. Uses GPU 2x or higher.", 0},
     {"hd_dialogue", L"HD dialogue font", L"Use MFB Oldstyle for dialogue and choices. Off keeps the original.", 0},
     {"map_crossings", L"Connected scenery", L"Show adjacent scenery on the GPU. Takes effect when you resume.", 1},
-    {"scenery_depth", L"Scenery depth fixes", L"Correct overlaps on the GPU. Off keeps the original draw order.", 1},
-    {"continuous_water", L"Continuous water", L"Keep water aligned across connected maps on the GPU.", 1},
     {"colour_preset", L"Colour preset", L"Adjust the game colours. Original leaves the palette unchanged.", 0,
         Choices, 0, 4, {L"Original", L"Warm", L"Cool", L"Vivid", L"Soft"}},
-    {"texture_pack", L"Custom textures", L"Load PNGs from Textures. Inspect adds a clickable F12 guide.", 0,
-        Choices, 0, 2, {L"Off", L"On", L"Inspect"}},
     {"smooth_backgrounds", L"Smooth backgrounds", L"Smooth water and mist on the GPU outside connected maps.", 1},
+    {"hd2d", L"HD-2D", L"Hold preview and tap left or right to compare. Custom opens sliders.", hd2d::Off,
+        Choices, hd2d::Off, hd2d::Custom, {L"Off", L"Light", L"Full", L"Custom"}},
+    {"hd2d_shading", L"Soft lighting", L"Light characters and angled scenery from above and to the left.", hd2d::full[hd2d::Shading], Slider, 0, 100},
+    {"hd2d_rim", L"Rim light", L"Pick out the sunlit edges inside character silhouettes.", hd2d::full[hd2d::Rim], Slider, 0, 100},
+    {"hd2d_contact", L"Soft shadows", L"Adjust soft character shadows. Zero restores the original artwork.", hd2d::full[hd2d::Contact], Slider, 0, 100},
+    {"hd2d_occlusion", L"Ambient occlusion", L"Shade creases where nearby 3D surfaces meet during exploration.", hd2d::full[hd2d::Occlusion], Slider, 0, 100},
+    {"hd2d_lights", L"Local lights", L"Adjust halos and light cast by lamps, flames and neon signs.", hd2d::full[hd2d::Lights], Slider, 0, 100},
+    {"hd2d_bloom", L"Bloom", L"Let bright scenery cast a soft glow onto its surroundings.", hd2d::full[hd2d::Bloom], Slider, 0, 100},
+    {"hd2d_haze", L"Distance haze", L"Fade distant scenery into the air behind Garian as you explore.", hd2d::full[hd2d::Haze], Slider, 0, 100},
+    {"hd2d_tone", L"Colour grading", L"Cool the shadows and warm the highlights in the scene.", hd2d::full[hd2d::Tone], Slider, 0, 100},
+    {"hd2d_focus", L"Outdoor depth of field", L"Soften distant scenery outdoors without increasing lamp glow.", hd2d::full[hd2d::Focus], Slider, 0, 100},
+    {"hd2d_vignette", L"Vignette", L"Shade the outer corners of the scene.", hd2d::full[hd2d::Vignette], Slider, 0, 100},
+    {"texture_pack", L"Use texture pack", L"Replace game art with PNGs from Textures. Shift+F12 saves a guide.", 0},
     {"volume", L"Master volume", L"Adjust the volume of all game audio.", 100, Slider, 0, 100},
     {"cd_volume", L"CD audio volume", L"Controls the separate audio track when playing from a CUE.", 100, Slider, 0, 100},
     {"mono", L"Output", L"Mono combines both sound channels and plays them on both sides.", 0,
@@ -60,7 +62,12 @@ const Item items[Count] = {
     {"mute_inactive", L"Mute when inactive", L"Silence background play when automatic pause is off.", 1},
     {"deadzone", L"Stick dead zone", L"Lower for quicker movement. Raise it if a stick drifts.", 30, Slider, 10, 90},
     {"keyboard_layout", L"Keyboard layout", L"", ModernLayout, Choices, OriginalLayout, ModernLayout},
-    {"controller_layout", L"Controller layout", L"", ModernLayout, Choices, OriginalLayout, ModernLayout}
+    {"controller_layout", L"Controller layout", L"", ModernLayout, Choices, OriginalLayout, ModernLayout},
+    {"quick_slot", L"Save state slot", L"F5 saves here. F6 changes slot. Press F9 twice to load.", 0,
+        Choices, 0, 2, {L"Slot 1", L"Slot 2", L"Slot 3"}},
+    {"pause_on_load", L"Pause after loading", L"Wait for A, Space, Enter or a click before resuming a loaded state.", 0},
+    {"save_profile", L"Save profile", L"Left / Right switches files. Enter or A renames this profile.", 0,
+        Choices, 0, checkpoint::profile_count-1}
 };
 
 Options opt;
@@ -113,6 +120,9 @@ void Options::load(const std::string& path) {
             values[ControllerLayout]=value;
         if (!hasSmoothing && line.compare(0,eq,"stair_camera")==0 && (value==0 || value==1))
             values[StairCamera]=value ? stair_camera::Full : stair_camera::Off;
+        // Former Inspect mode also loaded replacements. Guide capture is
+        // now a one-shot command, independent of the player's pack choice.
+        if (line.compare(0,eq,"texture_pack")==0 && value==2) value=1;
         for (int i = 0; i < Count; ++i) {
             const auto& item = items[i];
             if (line.compare(0, eq, item.key) == 0 && value >= item.low && value <= item.high) {
@@ -135,25 +145,36 @@ void Options::load(const std::string& path) {
             }
         }
     }
+    // The first player with local lighting saved the old Light under 1.
+    // Carry that look forward once, leaving all user slider values intact.
+    if(!entries.count("hd2d_revision") && entries.count("hd2d_lights") && values[HD2D]==hd2d::Light)
+        values[HD2D]=hd2d::Full;
     profiles.load(entries);
     for(int i=0;i<checkpoint::profile_count;++i)
         names[i]=decode_name(entries["profile_name_"+std::to_string(i+1)]);
-    if((values[Aspect]>=5 || values[CameraDistance] || values[MotionRate] || values[Transparency] || values[Textures])
+    if((values[Aspect]>=5 || values[CameraDistance] || values[MotionRate] || values[Transparency] || values[Textures] || values[HD2D])
        && !values[Resolution])values[Resolution]=1;
-    if(values[HDCharacters] || values[HDEnvironments])values[Resolution]=std::max(2,values[Resolution]);
     if(!hasMotion && values[Resolution])values[MotionRate]=1;
     if(!hasTransparency && values[Resolution])values[Transparency]=1;
+}
+hd2d::Mix Options::effects() const {
+    if(values[HD2D]==hd2d::Light)return hd2d::light;
+    if(values[HD2D]==hd2d::Full)return hd2d::full;
+    hd2d::Mix mix{};
+    if(values[HD2D]==hd2d::Custom)std::copy_n(values.begin()+HDShading,mix.size(),mix.begin());
+    return mix;
 }
 bool Options::save(const std::string& path) const {
     const auto stage = path + ".tmp";
     std::ofstream file(stage, std::ios::trunc);
     if (!file) return false;
-    const char* groups[] = {"Game", "Video", "Audio", "Controls"};
-    for (int t = 0; t < States; ++t) {
+    const char* groups[Tabs] = {"Game", "Video", "Audio", "Controls", "Saves"};
+    for (int t = 0; t < Tabs; ++t) {
         file << '[' << groups[t] << "]\n";
+        if (t==Video) file<<"hd2d_revision=2\n";
         for (int i = first[t]; i < first[t+1]; ++i) file << items[i].key << '=' << values[i] << '\n';
+        if (t==Controls) profiles.save(file);
     }
-    profiles.save(file);
     file<<"[Save profiles]\n";
     for(int i=0;i<checkpoint::profile_count;++i)
         file<<"profile_name_"<<i+1<<'='<<encode_name(names[i])<<'\n';
@@ -168,7 +189,8 @@ void Panel::refresh(int which) {
     armed=false;
 }
 bool Panel::available(int n,int action) const {
-    if (action==Resume) return true;
+    if (action==Resume || stateOption(action)) return true;
+    if (action==Undo) return checkpoint::can_undo();
     if (action==Save) return slots[n][0].status!=checkpoint::Status::Incompatible &&
                               slots[n][0].status!=checkpoint::Status::Unreadable;
     return slots[n][action==Backup].ready();
@@ -345,6 +367,11 @@ void Panel::adjust(int delta) {
     int& v = opt[id()];
     if (item.kind == Slider) v = std::clamp(v + delta * 5, item.low, item.high);
     else v = (v + delta + item.high + 1) % (item.high + 1);
+    if (id()==QuickSlot) card=v;
+    if (id()==HD2D) {
+        if(v==hd2d::Custom)offset=row;
+        reveal();
+    }
     dirty = true;
 }
 bool Panel::confirm() {
@@ -354,7 +381,7 @@ bool Panel::confirm() {
         cancel();
         return true;
     }
-    if (tab==States) {
+    if (tab==States && !stateOption(row)) {
         if (row==Resume) return false;
         if (!available(card,row)) return true;
         dirty=true;
@@ -363,7 +390,7 @@ bool Panel::confirm() {
             return true;
         }
         armed=false;
-        opt[QuickSlot]=card;
+        if (row!=Undo) opt[QuickSlot]=card;
         command=Action(row);
         return true;
     }
@@ -372,7 +399,9 @@ bool Panel::confirm() {
         if (armed) {
             if(tab==Controls)opt.mapping(device)=bindings::preset(device,opt.layout(device));
             else for (int i = first[tab]; i < first[tab+1]; ++i)
-                if(i!=SaveProfile)opt.values[i] = items[i].initial;
+                opt.values[i] = items[i].initial;
+            row=size();
+            reveal();
             armed = false;
         } else armed = true;
         dirty = true;
@@ -390,18 +419,29 @@ bool Panel::confirm() {
 bool Panel::move(SDL_Scancode code, bool shift) {
     if (tab==States) {
         if (code==SDL_SCANCODE_LEFT || code==SDL_SCANCODE_RIGHT) {
+            if (stateOption(row)) {
+                adjust(code==SDL_SCANCODE_LEFT ? -1 : 1);
+                return true;
+            }
+            if (row>=Undo && checkpoint::can_undo()) {
+                focus(card,row==Undo ? Resume : Undo);
+                return true;
+            }
             int n=(card+(code==SDL_SCANCODE_LEFT ? 2 : 1))%3;
-            int target=row==Resume ? Load : row;
+            int target=row>=Undo ? Load : row;
             focus(n,available(n,target) ? target : available(n,Load) ? Load : Save);
             return true;
         }
         if (code==SDL_SCANCODE_UP || code==SDL_SCANCODE_DOWN) {
             int next=row;
-            do { next=(next+(code==SDL_SCANCODE_UP ? 3 : 1))%4; } while (!available(card,next));
+            do { next=(next+(code==SDL_SCANCODE_UP ? Resume : 1))%(Resume+1); } while (!available(card,next));
             focus(card,next);
             return true;
         }
+        if(code==SDL_SCANCODE_HOME) { focus(card,available(card,Load)?Load:Save); return true; }
+        if(code==SDL_SCANCODE_END) { focus(card,ProfileSetting); return true; }
     }
+    if (code==SDL_SCANCODE_O && textureRow()) { command=OpenTextures; return true; }
     switch (code) {
     case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_X:
         if (armed) { armed = false; dirty = true; break; }
@@ -439,10 +479,22 @@ bool Panel::pointer(float px, float py, bool click, bool remove) {
         return true;
     }
     if (x < inset || x >= tabX[Tabs]) return true;
+    auto activate=[&] {
+        if (!click) return true;
+        if (items[id()].kind==Slider) {
+            if (x>=slideL-14 && x<=slideR+14) { drag=row; dragTo(x); }
+        } else if (id()==SaveProfile && x>left+18 && x<right-18) return confirm();
+        else if (items[id()].kind==Choices) adjust(x>=left-24 && x<(left+right)/2 ? -1 : 1);
+        else return confirm();
+        return true;
+    };
     if (y >= tabY && y < tabY + tabH) {
         if (click) select(int(std::upper_bound(tabX,tabX+Tabs,x)-tabX)-1,0);
     } else if (tab==States) {
-        if (y>=rowY && y<bottom()) {
+        if (y>=settingsY && y<bottom()) {
+            focus(card,SlotSetting+int(y-settingsY)/settingH);
+            return activate();
+        } else if (y>=rowY && y<rowY+cardH) {
             int n=int(x-inset)/cardStep;
             float dx=x-inset-n*cardStep;
             if (dx>=cardW) return true;
@@ -451,12 +503,14 @@ bool Panel::pointer(float px, float py, bool click, bool remove) {
                 return true;
             }
             int action=int(y-actionY)/actionH;
-            if (action>=Resume || dx<8 || dx>=cardW-8 || int(y-actionY)%actionH>=34) return true;
+            if (action>=SlotSetting || dx<8 || dx>=cardW-8 || int(y-actionY)%actionH>=34) return true;
             focus(n,action);
             if (click) return confirm();
-        } else if (y>=bottom()+54 && y<bottom()+96 && x>=490) {
-            focus(card,Resume);
-            if (click) return false;
+        } else if (y>=bottom()+54 && y<bottom()+96) {
+            if (x>=490) focus(card,Resume);
+            else if (x>=333 && x<473 && checkpoint::can_undo()) focus(card,Undo);
+            else return true;
+            if (click) return confirm();
         }
     } else if(tab==Controls && y>=rowY && y<rowY+2*rowH){
         int i=int(y-rowY)/rowH;
@@ -473,7 +527,11 @@ bool Panel::pointer(float px, float py, bool click, bool remove) {
             }
             return true;
         }
-        select(tab, start()+offset+int(y-listY())/rowH);
+        int i=start()+offset;
+        const int end=i+visible();
+        for(; i<end; ++i)if(y>=rowTop(i) && y<rowTop(i)+rowHeight())break;
+        if(i==end)return true;
+        select(tab,i);
         if(binding()){
             if(x>=cellX){
                 int col=int(x>=cellX+cellW);
@@ -483,13 +541,9 @@ bool Panel::pointer(float px, float py, bool click, bool remove) {
             }
             return true;
         }
-        if (click) {
-            if (items[id()].kind == Slider) {
-                if (x >= slideL-14 && x <= slideR+14) { drag = row; dragTo(x); }
-            } else if (id()==SaveProfile && x>left+18 && x<right-18) return confirm();
-            else if (items[id()].kind == Choices) adjust(x >= left-24 && x < (left+right)/2 ? -1 : 1);
-            else return confirm();
-        }
+        return activate();
+    } else if (textureRow() && y>=bottom()+54 && y<bottom()+96 && x>=145 && x<319) {
+        if (click) command=OpenTextures;
     } else if (y >= bottom()+54 && y < bottom()+96 && x >= 333) {
         if (x < 474) select(tab, size());
         else if (x >= 490) select(tab, size()+1);
@@ -535,7 +589,20 @@ bool Panel::handle(const SDL_Event& e) {
         (e.gbutton.button==SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button==SDL_GAMEPAD_BUTTON_DPAD_DOWN))
         held=SDL_SCANCODE_UNKNOWN;
     if(mode!=Browse)return capture(e);
-    if (preview) return true;
+    if (preview) {
+        // Compare on the held picture. Keep focus locked to this row so
+        // the hidden menu cannot scroll or activate an unrelated option.
+        if(effectsRow()){
+            if(e.type==SDL_EVENT_KEY_DOWN && (!e.key.repeat || slider())){
+                if(e.key.scancode==SDL_SCANCODE_LEFT)adjust(-1);
+                if(e.key.scancode==SDL_SCANCODE_RIGHT)adjust(1);
+            }else if(e.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN){
+                if(e.gbutton.button==SDL_GAMEPAD_BUTTON_DPAD_LEFT)adjust(-1);
+                if(e.gbutton.button==SDL_GAMEPAD_BUTTON_DPAD_RIGHT)adjust(1);
+            }
+        }
+        return true;
+    }
     auto navigate=[&](SDL_Scancode key){
         held=key;
         repeatAt=SDL_GetTicks()+390;
@@ -567,7 +634,10 @@ bool Panel::handle(const SDL_Event& e) {
         case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return move(SDL_SCANCODE_E);
         case SDL_GAMEPAD_BUTTON_SOUTH: return confirm();
         case SDL_GAMEPAD_BUTTON_EAST: return move(SDL_SCANCODE_ESCAPE);
-        case SDL_GAMEPAD_BUTTON_WEST: if(binding())bind(0); break;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            if(binding())bind(0);
+            else if(textureRow())command=OpenTextures;
+            break;
         case SDL_GAMEPAD_BUTTON_NORTH: preview = tab == Video; break;
         }
     } else if (e.type == SDL_EVENT_KEY_DOWN) {
