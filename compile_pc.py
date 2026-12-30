@@ -135,6 +135,8 @@ def compile_one(src):
         flags.append(f"-I{OBJ}")
     if src.name=="vdp2.cpp":
         headers.append(Path("gpu_layers.inc"))
+    if src.name in ("vdp1.cpp","test_raster.cpp"):
+        headers.append(Path("gpu_held.inc"))
     if src.name in ("dialogue.cpp","vdp2.cpp","gpu.cpp","host.cpp","test_menu.cpp","test_gpu.cpp"):
         headers.append(Path("dialogue.h"))
     if src.name=="dialogue.cpp":

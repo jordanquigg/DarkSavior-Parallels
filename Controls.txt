@@ -7,6 +7,9 @@ a few seconds. At Press Start, press Enter again and then Z to confirm
 Start Game. On the controller, use Start and the bottom face button.
 F1 > Game > Startup style changes the title and file menu. Original
 restores the Saturn screens. Both use the same inputs and save files.
+To erase an in-game file, choose Erase, then the file. The prompt
+starts on No. Release Confirm, move up to Yes and confirm again.
+This leaves your F1 save states and their backups alone.
 
 You can drag your CUE onto the EXE to change discs. Keep both BIN files
 beside the CUE. A data-only ISO or BIN leaves out the CD audio track.
@@ -55,6 +58,14 @@ again at a choice leaves the choice alone. Release before attacking.
 Modern uses your Attack binding (X by default). Original combines Talk
 and attack, so use Saturn Y to reveal (top face button or keyboard S).
 
+Capture Chance
+Use Attack (Modern X, Original Saturn A). Hold it to charge the thin
+white bar below your health. Start early, since the first press swings
+your sword. Keep holding after a hit to build charge. When the bar is
+full and flashing and Capture Chance is visible, release Attack and
+tap it again near the downed enemy. In combat, tap Jump once for one
+jump. Holding Jump repeats it.
+
 PC shortcuts and F1 navigation stay fixed. In F1 the bottom face button
 confirms and the right face button goes back.
 
@@ -94,16 +105,17 @@ Hold Space or Y to preview the game. The F1 menu keeps its own colours.
 
 F1 > Video > HD-2D
 Off                 Keep the current picture (default)
-Light               Subtle shadows, lighting and outdoor focus
-Full                Previous Light look with a little more outdoor blur
+Light               Subtle shadows, lighting and depth of field
+Full                Stronger shadows, lighting and depth of field
 Custom              Show ten sliders, starting from Full
 Hold Space or Y and tap left or right on the HD-2D row to compare
 presets on the same paused scene. On a slider this changes its strength.
 Switching presets keeps your custom values. Set Soft shadows to zero
 for original shadows. Local lights sets lamp halos and coloured light.
 Bloom adds general glow. For Full's glow, use Local lights 45 and
-Bloom 15. Raise Outdoor depth of field above 50 to soften distant
-scenery further. Fights stay sharp. Vignette starts at zero.
+Bloom 15. Depth of field softens distant scenery in all 3D scenes,
+including interiors and fights. Characters, text and the HUD stay
+sharp. Set it to zero to keep scenery sharp. Vignette starts at zero.
 HD-2D uses the GPU. If you just switched from Software 1x,
 resume briefly to let the first 3D scene draw.
 
@@ -123,7 +135,7 @@ Game time, combat, sprite poses and movies keep their original timing.
 Selecting 60 FPS enables GPU rendering. Software 1x restores Original.
 
 F1 > Video > True transparency
-On                  Blend glass and light effects at 50% opacity
+On                  Blend reflections, glass and lights at 50% opacity
 Off                 Show the original checkerboard
 Hold Space or Y to preview. Turning it on in software mode selects GPU 1x.
 Switching to Software 1x turns it off.
@@ -140,8 +152,9 @@ Off                 Show the map change at its original boundary
 With 60 FPS motion, shared scenery also moves through the change.
 
 F1 > Video > Smooth backgrounds
-On                  Draw other repeating water and mist at GPU resolution
+On                  Draw lava, water and mist at GPU resolution
 Off                 Use original samples for those backgrounds
+Hold Space or Y after changing the setting to preview the same frame.
 The GPU automatically aligns water on linked maps and corrects scenery
 depth. Software mode uses the original renderer.
 

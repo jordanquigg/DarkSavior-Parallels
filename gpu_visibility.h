@@ -25,6 +25,29 @@ struct Box {
         return w>=16 && w<=128 && d>=16 && d<=128 && h>=16 && h<=112;
     }
 
+    // A framed gate made from multiple pieces must have one unambiguous
+    // footprint. Exclude thick props, empty bounds and overhanging models.
+    bool framedGate(const Box& body) const {
+        const int w=hi.x-lo.x,d=hi.z-lo.z;
+        return std::min(w,d)>0 && std::min(w,d)<=8 && std::max(w,d)>=32 &&
+               lo.x==body.lo.x && lo.y==body.lo.y && lo.z==body.lo.z &&
+               hi.x==body.hi.x && hi.y==body.hi.y && hi.z==body.hi.z;
+    }
+
+    // Keep both halves of the gate on the same side of the actor. Some
+    // bars hang above the floor. Keep Saturn order inside the frame.
+    bool gateReverse(const Position& feet,const std::array<int,3>& eye,bool faceFirst) const {
+        const int w=hi.x-lo.x,d=hi.z-lo.z,span=std::max(w,d),thick=std::min(w,d);
+        if(thick<0 || thick>8 || span<16 || span>128 || hi.y-lo.y<32 ||
+           feet.y>=hi.y || feet.y+80<=lo.y)return false;
+        const int side=w>d ? feet.z-lo.z : feet.x-lo.x;
+        const int camera=w>d ? eye[2]-lo.z : eye[0]-lo.x;
+        const int along=w>d ? feet.x-lo.x : feet.z-lo.z;
+        if(along<0 || along>span || side< -64 || side>thick+64)return false;
+        if((camera>=0 && camera<=thick) || (side>0 && side<thick) || (!thick && !side))return false;
+        return faceFirst!=((side>0)==(camera>0));
+    }
+
     // The far corner of a counter can sort behind an actor even when
     // the entire counter lies between the actor and the camera. Compare
     // the nearest point of the footprint in the horizontal plane.

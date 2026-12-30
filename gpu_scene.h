@@ -59,8 +59,7 @@ struct Scene {
     std::array<int,3> shift{};
     std::array<int32_t,9> basis{};
     int focal=0;
-    uint16_t focusDepth=0; // Player's projected distance on this drawing list.
-    bool outdoors=false;
+    uint16_t focusDepth=0; // Subject distance for this camera and drawing list.
     std::vector<Fixture> lights;
     int neighbour=-1,correction=0;
     uint8_t period=0;
@@ -86,7 +85,9 @@ struct RotationPlane {
     uint32_t sky[skyWidth*skyHeight];
     PlanePose pose,half;
     unsigned side=0; // zero retains the native scanline samples
-    bool hasSky=false,continuous=false;
+    bool hasSky=false,continuous=false,extend=false;
+    // Retain the decoded frame for a paused F1 comparison in either direction.
+    unsigned activeSide() const {return continuous || smoothPlanes ? side : 0;}
 };
 struct Layers {
     // Pack at the current pitch. The upper bound is for storage only,
@@ -100,8 +101,10 @@ struct Layers {
     RotationPlane plane;
     const Scene* next=nullptr;
     const Scene *scene=nullptr;
-    // Half-pixel offsets on the intermediate refresh only. The original
-    // colour, texture, clip, lighting and draw order stay with the scene.
+    // Displacement to the next completed draw, in native pixels. Keep
+    // geometry, light sources and rotation planes at the same fraction.
+    int eighths=0;
+    float between(float a,float b)const{return (a*(8-eighths)+b*eighths)*.125f;}
     std::vector<Travel> motion;
 };
 inline Layers layers;
@@ -114,6 +117,9 @@ void start(int buffer,bool packed);
 void order(unsigned address,int x,int y);
 void append(const Quad& q);
 void finish(const uint8_t *texture,const uint16_t *pixels,int x,int y);
+bool restore_held();
+bool finish_held(int buffer,const uint8_t* texture,const uint16_t* pixels,uint64_t field,
+                 const std::vector<unsigned>& addresses,bool identical);
 void select(int buffer,const uint16_t *pixels,uint64_t field);
 bool prepare(bool normal,uint64_t field);
 bool sample_motion(const Scene& from,const Scene& to,std::vector<Travel>& motion);

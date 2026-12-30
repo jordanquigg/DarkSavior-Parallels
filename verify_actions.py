@@ -1,4 +1,4 @@
-"""Reproduce the Modern Layout checks using a private Seabandits test save."""
+"""Check the Modern Layout against Saturn inputs using private US saves."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -78,7 +78,38 @@ def dialogue(run,root):
     print("PASS. Captain's page boundary and held Attack through combat entry.",flush=True)
 
 
-def verify(player,ship):
+def bios_combat(run,root,state):
+    # The same pre-Bios snapshot as verify_gpu --dma-state. Play through
+    # the encounter using only controller inputs, including the lost round.
+    seed=root/"swamp"
+    seed.mkdir()
+    shutil.copyfile(state,seed/"state-1.dss")
+    approach="76850:PAD_A,76856:,76878:PAD_A,76884:,"
+    # In combat Modern Talk is Saturn B. Compare in the air, during
+    # another jump, and back on the ground after letting go.
+    jumps={77225:"7f72451f139857cb",77325:"c9c976e0c66595a9",77400:"47833ff06b363ba5"}
+    for button in ("B","PAD_A"):
+        shots=run("jump-"+button,approach+f"77135:{button},77320:",jumps,start="swamp")
+        require(shots==jumps,f"Held jump or release changed for {button}")
+    print("PASS. Held Jump and release match Saturn B.",flush=True)
+
+    attacks="77100:A,77108:,77137:A,77145:,"+",".join(
+        f"{n}:A,{n+8}:" for n in range(77165,83809,22))
+    # Hold through two hits to charge. Release and tap while Bios is down.
+    attacks+=",83809:A,84022:,84030:A,84170:,84180:A,84190:"
+    frames={83890:"851b3964da4d26e4",  # Capture Chance, still charging
+            84169:"5848adeb6ff16ab2",  # full meter, enemy down
+            84300:"d541aed781b53889",  # CAPTURED
+            84650:"f6d6f37d9b7e8db8"}  # 50-point capture bonus
+    for name,button in (("saturn-capture","A"),("modern-capture","PAD_X")):
+        shots=run(name,approach+attacks.replace(":A",":"+button),frames,84650,"swamp")
+        require(shots==frames,f"Bios capture or result changed for {button}. See {root/name}")
+    require((root/"saturn-capture/state-1.dss").read_bytes()==(root/"modern-capture/state-1.dss").read_bytes(),
+            "Capture result differs between Saturn A and Modern Attack")
+    print("PASS. Bios captured with both layouts. Bonus and complete result state match.",flush=True)
+
+
+def verify(player,ship=None,dma_state=None):
     root=Path(tempfile.mkdtemp(prefix="actions-",dir="build"))
     print(root,flush=True)
 
@@ -98,6 +129,11 @@ def verify(player,ship):
         with (d/"test.log").open("wb") as f:
             subprocess.run(args,check=True,timeout=120,stdout=f,stderr=f)
         return {n:hashlib.sha256((d/f"shot-{n}.png").read_bytes()).hexdigest()[:16] for n in shots}
+
+    if dma_state:
+        bios_combat(run,root,dma_state)
+    if not ship:
+        return
 
     # The same pickup must be reachable with X while stationary or walking.
     # A must still jump here, even with no direction on the stick.
@@ -147,5 +183,9 @@ def verify(player,ship):
 if __name__=="__main__":
     os.chdir(HOME)
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ship-save",required=True,type=Path)
-    verify(PLAYER,parser.parse_args().ship_save)
+    parser.add_argument("--ship-save",type=Path,help="Seabandits save for dialogue, items and F-Bilan")
+    parser.add_argument("--dma-state",type=Path,help="US field 76585 snapshot for the Bios capture")
+    args=parser.parse_args()
+    if not args.ship_save and not args.dma_state:
+        parser.error("Provide --ship-save, --dma-state or both")
+    verify(PLAYER,args.ship_save,args.dma_state)

@@ -13,11 +13,7 @@ static void capture_lights(Table& table){
     const unsigned id=table.location>>16;
     if(id>=crossing::rooms)return;
     const auto entry=crossing::entry(id);
-    const auto bank=ld8(entry),page=ld8(entry+1),background=ld8(entry+2);
-    // Outdoor water, sky and open streets. Ordinary backdrops and
-    // interiors stay in focus. Unrecognised types default to sharp.
-    table.outdoors=table.exploring && (crossing::water_surface(id) ||
-        background==0x15 || (bank==3 && background==5));
+    const auto bank=ld8(entry),page=ld8(entry+1);
     if(bank>=std::size(lighting::banks))return;
     const auto& info=lighting::banks[bank];
     if(!info.count)return;

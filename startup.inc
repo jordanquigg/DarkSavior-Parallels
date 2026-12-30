@@ -2,7 +2,7 @@
 // button handling, selection, timers, file operations and native framebuffer
 // remain authoritative. Unknown screens always go through the normal display.
 namespace startup {
-enum Screen { Native, Prompt, Menu, Loading, Action, Choose, Opening };
+enum Screen { Native, Prompt, Menu, Loading, Action, Choose, ConfirmErase, Opening };
 struct File {
     int route=0,hours=0,minutes=0;
     std::wstring place;
@@ -10,11 +10,11 @@ struct File {
 };
 struct Page {
     Screen screen=Native;
-    bool erase=false;
+    bool erase=false,yes=false;
     int slot=0;
-    File files[3]{};
+    std::array<File,3> files{};
     std::wstring profile;
-    int keys[4]{};
+    std::array<int,4> keys{};
     bool operator==(const Page&) const = default;
 };
 struct Artwork {
@@ -82,15 +82,22 @@ bool identify(const Frame& f,Page& p,int& light){
         if(ld32(0x06030000)!=0xa0020009 || ld32(0x06030004)!=0xa0120009 ||
            ld32(0x0603665c)!=0x0603076c || ld32(0x06036634)!=0)return false;
         const auto stage=ld32(0x06036630);
-        // Only the internal device, Begin / Erase and slot selection.
-        // Leave native error messages and confirmation dialogs untouched.
-        if(stage!=0 && stage!=1 && stage!=4 && stage!=10)return false;
-        if(ld32(0x0603663c)>1 || ((stage==4 || stage==10) && ld32(0x06036638)>=3))return false;
+        // Stage 8 is the internal-device erase prompt. Keep unknown
+        // prompts, device errors and other devices on the native path.
+        if(stage!=0 && stage!=1 && stage!=4 && stage!=8 && stage!=10)return false;
+        const bool hasSlot=stage==4 || stage==8 || stage==10;
+        if(ld32(0x0603663c)>1 || (hasSlot && ld32(0x06036638)>=3))return false;
         p.erase=ld32(0x0603663c)==1;
-        p.slot=stage==4 || stage==10 ? int(ld32(0x06036638)) : 0;
+        p.slot=hasSlot ? int(ld32(0x06036638)) : 0;
         if(!read_files(p))return false;
         const bool empty=p.files[0].place.empty() && p.files[1].place.empty() && p.files[2].place.empty();
-        p.screen=stage==10 ? Opening : (stage==4 || (stage==0 && empty)) ? Choose : Action;
+        if(stage==8){
+            if(!p.erase || ld32(0x06036640)>1)return false;
+            // The bank can refresh during the write, one field before
+            // the dispatcher returns to Begin. Never offer Yes on a blank.
+            p.screen=p.files[p.slot].place.empty()?Choose:ConfirmErase;
+            p.yes=ld32(0x06036640)==0;
+        }else p.screen=stage==10 ? Opening : (stage==4 || (stage==0 && empty)) ? Choose : Action;
         if(stage==0 || stage==10){
             // Use the original internal-device panel to follow its fade.
             light=std::min(255u,(f.px[24*352+16]&255)*255/126);
@@ -293,11 +300,16 @@ void file_page(Canvas& c,const Page& p){
     c.label(x,130,600,L"Game Files",38,cream,DT_CENTER,true);
     bool active=p.screen==Action;
     bool empty=p.files[0].place.empty() && p.files[1].place.empty() && p.files[2].place.empty();
-    const wchar_t* hint=p.screen==Opening?L"Loading game" : active?L"Choose an action" :
+    const bool confirm=p.screen==ConfirmErase;
+    const std::wstring hint=confirm ? L"Erase File 0"+std::to_wstring(p.slot+1)+L"? This cannot be undone." :
+        p.screen==Opening?L"Loading game" : active?L"Choose an action" :
         p.erase?L"Choose a file to erase":empty?L"Choose a file for your new game":L"Choose a file to play";
-    c.label(x,181,630,hint,19,p.erase?0xffb5a1:paper,DT_CENTER);
+    c.label(x,181,630,hint.c_str(),19,p.erase?0xffb5a1:paper,DT_CENTER);
     if(!empty){
-        if(active){
+        if(confirm){
+            choice(c,x-232,334,68,L"Yes",p.yes,true);
+            choice(c,x-232,388,68,L"No",!p.yes);
+        }else if(active){
             choice(c,x-232,334,68,L"Begin",!p.erase);
             choice(c,x-232,388,68,L"Erase",p.erase,true);
         }else{
@@ -341,6 +353,9 @@ bool draw_startup(SDL_Renderer* r,int w,int h,const Frame& f){
     const int scale=h>700 ? 2:1;
     if(cached.width!=width || cached.scale!=scale)clear_startup();
     if(!cached.texture || !(cached.page==page)){
+        if(page.screen==ConfirmErase || cached.page.screen==ConfirmErase)
+            sat_note("File menu: %s at field %llu",page.screen!=ConfirmErase ? "left erase prompt" :
+                     page.yes ? "erase Yes" : "erase No",sat_vblanks());
         Canvas c(scale,width,600);
         if(!c.bits)return false;
         const bool title=page.screen<=Loading;

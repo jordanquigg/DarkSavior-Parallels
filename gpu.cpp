@@ -107,7 +107,7 @@ struct Params {
     colour::Mix mix{};
     float effects[hd2d::Count]{},focusDepth=0,focal=0;
     float projection=0;
-    unsigned sources=0,pad[2]{};
+    unsigned sources=0,extendPlane=0,pad=0;
     LocalLight lights[128]{};
     unsigned bins[8][16][4]{};
 };
@@ -133,8 +133,8 @@ static void scene_lights(Params& p,const Scene& scene,const Scene* next){
                 other.x-=scene.shift[0];other.y-=scene.shift[1];other.z-=scene.shift[2];
             }
             auto b=view(*next,other);
-            light.x=(light.x+b.x)*.5f;light.y=(light.y+b.y)*.5f;light.z=(light.z+b.z)*.5f;
-            light.dx=(light.dx+b.dx)*.5f;light.dy=(light.dy+b.dy)*.5f;light.dz=(light.dz+b.dz)*.5f;
+            light.x=layers.between(light.x,b.x);light.y=layers.between(light.y,b.y);light.z=layers.between(light.z,b.z);
+            light.dx=layers.between(light.dx,b.dx);light.dy=layers.between(light.dy,b.dy);light.dz=layers.between(light.dz,b.dz);
         }
         if(light.z<=0)continue;
         // A room can have over a hundred luminous faces. Bound each
@@ -199,7 +199,8 @@ struct Device {
     uint64_t last=0;
     unsigned lastScale=0,lastMargin=0;
     int lastView=0;
-    bool lastMotion=false,lastHalf=false;
+    bool lastMotion=false;
+    int lastEighths=0;
     TextureFilters lastFilters;
     bool hasMesh=false,hasOverlaps=false,hasScenery=false,lastTransparency=false;
     bool lastSoftShadows=false;
@@ -279,15 +280,15 @@ struct Device {
     // Change the lens about the optical centre at render resolution.
     // Shared vertices stay identical, including after stair correction.
     static void reframe(Quad& q,int scale,int view,bool sprite,const Travel& travel){
-        // Keep half pixels through the lens transform. Round only once,
+        // Keep eighth pixels through the lens transform. Round only once,
         // at the selected internal resolution, including GPU 3x.
         for(int i=0;i<4;++i){
-            q.p[i].x=q.p[i].x*2+travel[i].x;
-            q.p[i].y=q.p[i].y*2+travel[i].y;
+            q.p[i].x=q.p[i].x*8+travel[i].x*layers.eighths;
+            q.p[i].y=q.p[i].y*8+travel[i].y*layers.eighths;
         }
         auto project=[&](int coord,int centre) {
-            const int offset=(coord-centre*2)*scale*50;
-            return centre*scale+(offset+(offset<0?-view/2:view/2))/view;
+            const int offset=(coord-centre*8)*scale*25;
+            return centre*scale+(offset+(offset<0?-view:view))/(2*view);
         };
         if(sprite) {
             // Sprite bounds are inclusive. Preserve their full footprint
@@ -295,9 +296,9 @@ struct Device {
             auto& [a,b,c,d]=q.p;
             const bool flipX=a.x>b.x,flipY=a.y>d.y;
             const int left=project(std::min(a.x,b.x),176);
-            const int right=std::max(left,project(std::max(a.x,b.x)+2,176)-1);
+            const int right=std::max(left,project(std::max(a.x,b.x)+8,176)-1);
             const int top=project(std::min(a.y,d.y),120);
-            const int bottom=std::max(top,project(std::max(a.y,d.y)+2,120)-1);
+            const int bottom=std::max(top,project(std::max(a.y,d.y)+8,120)-1);
             a.x=d.x=flipX?right:left;
             b.x=c.x=flipX?left:right;
             a.y=b.y=flipY?bottom:top;
@@ -468,9 +469,10 @@ struct Device {
     SDL_Texture* draw(int s,int m,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex,const hd2d::Mix& effects) {
         const Scene& scene=*layers.scene;
         const int view=scene.exploring && unsigned(distance)<viewPercent.size()?viewPercent[distance]:100;
-        const bool half=motion && !layers.motion.empty();
+        const int phase=motion ? layers.eighths : 0;
+        const bool half=phase!=0;
         const bool changed=last!=scene.serial || s!=int(lastScale) || m!=int(lastMargin) ||
-                         view!=lastView || motion!=lastMotion || half!=lastHalf || filters!=lastFilters;
+                         view!=lastView || motion!=lastMotion || phase!=lastEighths || filters!=lastFilters;
         if(changed && !geometry(scene,s,m,view,motion,half,filters)){
             // Never reuse the previous frame or submit a truncated list.
             if(!warned){sat_note("GPU: native frame for empty or oversized list");warned=true;}
@@ -484,7 +486,7 @@ struct Device {
         const bool alpha=transparency && hasMesh;
         const bool hd=scene.world && effects!=hd2d::Mix{};
         const bool bloom=hd && effects[hd2d::Bloom]>0;
-        const bool focus=hd && scene.outdoors && scene.focusDepth && effects[hd2d::Focus]>0;
+        const bool focus=hd && scene.focusDepth && effects[hd2d::Focus]>0;
         const bool soft=hd && effects[hd2d::Contact]>0;
         const bool scale2x=hd && filter==2;
         if((hd && !resolved && !createLayer(resolved,2)) ||
@@ -513,6 +515,7 @@ struct Device {
             for(int i=0;i<hd2d::Count;++i)params.effects[i]=effects[i]*.01f;
             params.focusDepth=scene.focusDepth;
             if(!focus)params.effects[hd2d::Focus]=0;
+            if(!scene.exploring)params.effects[hd2d::Haze]=0;
             params.focal=std::clamp(scene.focal,64,4096);
             params.projection=params.focal*s*100.f/view;
             if(effects[hd2d::Lights])scene_lights(params,scene,half?layers.next:nullptr);
@@ -540,7 +543,7 @@ struct Device {
         registers.send(c,layers.row,sizeof(layers.row));
         cram.send(c,layers.palette,sizeof(layers.palette));
         const auto& plane=layers.plane;
-        if(plane.side && (s>1 || view!=100 || motion || plane.continuous)){
+        if(plane.activeSide() && (s>1 || view!=100 || motion || plane.continuous)){
             if(!mapSampler){
                 D3D11_SAMPLER_DESC desc{};
                 desc.Filter=D3D11_FILTER_ANISOTROPIC;
@@ -550,11 +553,12 @@ struct Device {
                 desc.ComparisonFunc=D3D11_COMPARISON_NEVER;
                 dev->CreateSamplerState(&desc,&mapSampler);
             }
-            if(mapSampler && planeMap.update(dev.Get(),c,plane.rgb,plane.side,plane.side,plane.side==256) &&
+            if(mapSampler && planeMap.update(dev.Get(),c,plane.rgb,plane.side,plane.side,plane.side!=128) &&
                (!plane.hasSky || skyMap.update(dev.Get(),c,plane.sky,RotationPlane::skyWidth,RotationPlane::skyHeight,false))){
                 params.plane=half?plane.half:plane.pose;
                 params.lens=view*.01f;
                 params.inverseSide=1.f/plane.side;
+                params.extendPlane=plane.extend;
                 c->CSSetSamplers(0,1,mapSampler.GetAddressOf());
             }
         }
@@ -593,7 +597,7 @@ struct Device {
                 c->UpdateSubresource(constants.Get(),0,nullptr,&params,0,0);
             }
             last=scene.serial;lastScale=s;lastMargin=m;lastView=view;
-            lastMotion=motion;lastHalf=half;
+            lastMotion=motion;lastEighths=phase;
             lastFilters=filters;
             lastTransparency=alpha;
             lastSoftShadows=soft;

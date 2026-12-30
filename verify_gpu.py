@@ -108,8 +108,7 @@ def check_hd2d(root, exe, state, scene):
     shutil.copyfile(state,out/"state-1.dss")
     (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
         f"internal_resolution={scale}\nfilter={filter_id}\nmotion_rate=1\ntrue_transparency=1\nhd_dialogue=1\n")
-    env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_HD2D="1")
-    if scene!="crew":env["DS_TEST_SLIDERS"]="1"
+    env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_HD2D="1",DS_TEST_SLIDERS="1")
     with (out/"test.log").open("wb") as log:
         subprocess.run([exe,"--out",out,"--restore-slot","1","--input",controls,
                         "--vblanks",str(field+4),"--shot",str(field)],
@@ -122,27 +121,34 @@ def check_hd2d(root, exe, state, scene):
     require(original==digest("zero")==digest("back"),f"Zero or Off changed the held {scene} picture")
     require(digest("custom")==digest("full") and len({original,digest("light"),digest("full")})==3,
             f"Unexpected HD-2D preset at {scene}")
+    # The rim-only pass identifies actual sprite edges, including holes
+    # between limbs where the scenery behind a character should soften.
+    size=scale*(2 if filter_id==2 else 1)
+    a,b,rim=(rows(picture(name),428*size,240*size) for name in ("gpu","hd2d_focus","hd2d_rim"))
+    actors,far={
+        "port": ([(770,304,956,645)],(200,90,600,200)),
+        "counter": ([(365,150,482,323),(531,123,630,242)],(310,20,535,84)),
+        "street": ([(596,332,710,735),(967,191,1130,566)],(36,8,232,195)),
+        "crew": ([(248,122,596,323)],(190,40,530,170)),
+    }[scene]
+    for x,y,r,bottom in actors:
+        edge=[(j,k) for j in range(y,bottom) for k in range(x*3,r*3,3)
+              if a[j][k:k+3]!=rim[j][k:k+3]]
+        require(len(edge)>100 and all(a[j][k:k+3]==b[j][k:k+3] for j,k in edge),
+                f"Depth of field changed a character at {scene}")
+    x,y,r,bottom=far
+    require(sum(src[x*3:r*3]!=dst[x*3:r*3] for src,dst in zip(a[y:bottom],b[y:bottom]))>.8*(bottom-y),
+            f"Distant scenery stayed in focus at {scene}")
     if scene in ("street","counter"):
-        require(digest("hd2d_focus")==original,"Outdoor focus leaked into a fight or indoor scene")
         require(digest("hd2d_lights") not in {original,digest("hd2d_bloom")},
                 f"Missing local light sources in {scene}")
     if scene=="port":
         channels=["shading","rim","contact","occlusion","bloom","haze","tone","focus","vignette"]
         require(len({original,*(digest("hd2d_"+k) for k in channels)})==1+len(channels),
                 "Missing or duplicate HD-2D control")
-        # Water shows through gaps in the sprite. Use the rim-only pass
-        # to locate exposed character pixels, then sample the solid core,
-        # the near walkway and the distant island separately.
-        a,b,rim=(rows(picture(name),1712,960) for name in ("gpu","hd2d_focus","hd2d_rim"))
-        edge=[(y,k) for y in range(304,645) for k in range(770*3,956*3,3)
-              if a[y][k:k+3]!=rim[y][k:k+3]]
-        require(len(edge)>100 and all(a[y][k:k+3]==b[y][k:k+3] for y,k in edge),
-                "Distance blur touched Garian's silhouette")
         for x,y,r,bottom in ((840,380,880,560),(815,540,912,595),(610,662,950,729)):
             require(all(src[x*3:r*3]==dst[x*3:r*3] for src,dst in zip(a[y:bottom],b[y:bottom])),
                     "Distance blur touched Garian or the near walkway")
-        require(sum(src[200*3:600*3]!=dst[200*3:600*3] for src,dst in zip(a[90:200],b[90:200]))>90,
-                "Distant island stayed in focus")
         require(digest("hd2d_lights")==original,"Unexpected spill in an unlit area")
         # Replacing the hard oval brightens its old edge while the
         # feathered footprint darkens the floor beyond that edge.
@@ -151,7 +157,7 @@ def check_hd2d(root, exe, state, scene):
                for u,v in zip(src[750*3:960*3],dst[750*3:960*3])]
         require(max(delta)>8 and min(delta)<-4,"Character shadow lost its feathered edge")
     elif scene=="counter":
-        a,b=(rows(picture(name),856,480) for name in ("gpu","hd2d_lights"))
+        b=rows(picture("hd2d_lights"),856,480)
         def spill(x,y,r,bottom,channel):
             return sum(dst[k]-src[k] for src,dst in zip(a[y:bottom],b[y:bottom])
                        for k in range(x*3+channel,r*3,3))/((r-x)*(bottom-y))
@@ -161,12 +167,12 @@ def check_hd2d(root, exe, state, scene):
                 spill(563,171,597,200,2)>2 and spill(315,405,415,465,0)==0,
                 "Café lighting lost its colour, falloff or character receiver")
     else:
-        size=scale*(2 if filter_id==2 else 1)
-        a,b=(rows(picture(name),428*size,240*size) for name in ("gpu","full"))
+        full=rows(picture("full"),428*size,240*size)
         regions=([(260,104,336,180),(356,72,778,110),(950,74,1386,112),(1378,104,1448,184)]
                  if scene=="street" else [(128,52,164,88),(208,316,641,431)])
         for x,y,r,bottom in regions:
-            require(all(src[x*3:r*3]==dst[x*3:r*3] for src,dst in zip(a[y:bottom],b[y:bottom])),
+            require(all(src[x*3:r*3]==dst[x*3:r*3] for frame in (b,full)
+                        for src,dst in zip(a[y:bottom],frame[y:bottom])),
                     f"HD-2D changed a HUD or dialogue region at {scene}")
     print(f"PASS. HD-2D presets, live preview and original pixels restored at {scene}.",flush=True)
 
@@ -309,6 +315,130 @@ def check_bridge(root, exe, state):
     print("PASS. Bird bridge building stays visible through the original culling boundary at 1x and HD 4x.")
 
 
+def check_lava(root, exe, state):
+    """Compare a still view and successive camera positions at the mine entrance."""
+    fields = (403740,403764,403765,403766)
+    def play(smooth):
+        out = root/f"mine-{smooth}"
+        out.mkdir()
+        shutil.copyfile(state,out/"state-1.dss")
+        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\n"
+            f"vsync=0\ninternal_resolution=4\nmotion_rate=1\nsmooth_backgrounds={smooth}\n")
+        with (out/"test.log").open("wb") as log:
+            subprocess.run([exe,"--out",out,"--restore-slot","1","--input","403750:LEFT",
+                            "--shot",",".join(map(str,fields)),"--checkpoint-at","403768","--vblanks","403772"],
+                           env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",
+                                    DS_PLANE_TRACE="1",DS_TEST_BACKGROUNDS="1"),
+                           check=True,stdout=log,stderr=log,timeout=60,creationflags=subprocess.CREATE_NO_WINDOW)
+        trace = {int(f):int(side) for f,_,side,_,_ in
+                 (row.split(",") for row in (out/"planes.csv").read_text().splitlines())}
+        require(all(trace.get(n)==40*smooth for n in range(403738,403769)),"Lost a mine animation page")
+        return out
+
+    off,on = play(0),play(1)
+    for file in ["state-1.dss",*(f"shot-{n}.png" for n in fields)]:
+        require((off/file).read_bytes()==(on/file).read_bytes(),f"Mine rendering changed {file}")
+    moving = set()
+    for n in fields:
+        for a,b in ((on,off),(off,on)):
+            original = (a/f"gpu-{n}.png").read_bytes()
+            require(original==(a/f"return-{n}.png").read_bytes()==(b/f"toggle-{n}.png").read_bytes(),
+                    f"Paused background preview differs at {n}")
+        before,after = (rows(out/f"gpu-{n}.png",1712,960) for out in (off,on))
+        # A patch of exposed lava on the left, away from the bridge and Jack.
+        def patch(frame):
+            return [row[48:432] for row in frame[240:352]]
+        old,new = patch(before),patch(after)
+        require(all(old[y]==old[y+1] for y in range(0,len(old),4)) and
+                any(new[y]!=new[y+1] for y in range(0,len(new),4)),f"Lava sampling at {n}")
+        if n==fields[0]:
+            require(all(a[2160:3120]==b[2160:3120] for a,b in zip(before[456:620],after[456:620])),
+                    "Mine walkway or player changed")
+            require(not any(before[936][4980:5040]) and min(after[936][4980:5040:3])>170,
+                    "Missing lava at the edge of the widescreen view")
+        else:
+            moving.add(b"".join(new))
+    require(len(moving)==3,"Lava stalled on a moving refresh")
+    print("PASS. Mine lava at 4x, widescreen edge, motion, paused toggle and identical state.",flush=True)
+
+
+def check_drizzit(root, exe, state):
+    """Check both held buffers, then the live model after dismissing the Warden's line."""
+    fields=(437739,437741,437744,437763,437775)
+    def play(original):
+        out=root/f"drizzit-{original}"
+        out.mkdir()
+        shutil.copyfile(state,out/"state-1.dss")
+        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
+            "internal_resolution=4\ncamera_distance=2\nmotion_rate=1\nfilter=2\nhd2d=2\nhd_dialogue=1\n")
+        env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_DIALOGUE="1",DS_GPU_TRACE="1")
+        if original:
+            env["DS_TEST_ORIGINAL_DEPTH"]="1"
+        with (out/"test.log").open("wb") as log:
+            subprocess.run([exe,"--out",out,"--restore-slot","1","--input","437747:PAD_A,437753:",
+                            "--shot",",".join(map(str,fields)),"--checkpoint-at","437817","--vblanks","437819"],
+                           env=env,check=True,stdout=log,stderr=log,timeout=60,creationflags=subprocess.CREATE_NO_WINDOW)
+        sides={int(row[0]):int(row[3]) for row in
+               (line.split(",") for line in (out/"geometry.csv").read_text().splitlines())}
+        require(all(sides.get(n)==sides[437763]>0 for n in range(437739,437776)),
+                "Widescreen geometry dropped during dialogue or on the first live draw")
+        return out
+    old,new=play(True),play(False)
+    for file in ["state-1.dss",*(f"shot-{n}.png" for n in fields)]:
+        require((old/file).read_bytes()==(new/file).read_bytes(),f"Drizzit rendering changed {file}")
+    for n in fields:
+        before,after=(rows(out/f"text-{n}.png",1712,960) for out in (old,new))
+        def ground(frame):
+            return sum(r>110 and g>155 and b>50 for row in frame[324:376]
+                       for r,g,b in zip(row[2784:3030:3],row[2785:3030:3],row[2786:3030:3]))
+        require(ground(before)>500 and ground(after)==0,f"Opening behind the horns at {n}")
+        # Allow one level of RGB rounding in the final HD-2D resolve.
+        def outside(frame):
+            for y,row in enumerate(frame):
+                yield row if y<312 or y>=392 else row[:2760]+row[3090:]
+        require(all(a==b or all(abs(x-y)<=1 for x,y in zip(a,b))
+                    for a,b in zip(outside(before),outside(after))),f"Change outside the head at {n}")
+    print("PASS. Big Drizzit, both held buffers, live cutscene, widescreen edges and unchanged state.",flush=True)
+
+
+def check_lift(root, exe, state):
+    """Ride the lift, switch camera distance and walk along the bunk at the bottom."""
+    fields=(489337,489468,489538,489666,489806,489963,490011)
+    walk=(490035,490043,490051,490077,490111)
+    out=root/"shaft"
+    out.mkdir()
+    shutil.copyfile(state,out/"state-1.dss")
+    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
+        "internal_resolution=1\ncamera_distance=0\nmotion_rate=1\nfilter=0\nhd2d=0\n")
+    with (out/"test.log").open("wb") as log:
+        subprocess.run([exe,"--out",out,"--restore-slot","1","--input","488864:UP,488948:,490016:RIGHT+DOWN,490068:",
+                        "--shot",",".join(map(str,fields+walk)),"--vblanks","490115"],
+                       env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",
+                                DS_TEST_ROUTE="1",DS_TEST_DISTANCE="1"),
+                       check=True,stdout=log,stderr=log,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
+    height={int(row[0]):int(row[5]) for row in
+            (line.split(",") for line in (out/"route.csv").read_text().splitlines())}
+    require(height[488856]==1760 and height[489963]==height[490011]==752,"Lift did not reach the lower stop")
+    for n in fields:
+        require((out/f"gpu-{n}.png").read_bytes()==(out/f"back-{n}.png").read_bytes(),
+                f"Changing camera distance altered the original lift view at {n}")
+        for name in ("gpu","far"):
+            frame=rows(out/f"{name}-{n}.png",428,240)
+            # The backdrop is supposed to be black. Sample only Garian, the bunks and the moving floor.
+            for x,y,w,h in ((198,91,29,52),(250,58,66,77),(216,153,69,20)):
+                lit=sum(max(row[i:i+3])>24 for row in frame[y:y+h] for i in range(3*x,3*(x+w),3))
+                require(lit>w*h*.8,f"Lift obscured at {x},{y} on {name} field {n}")
+    # The near edge of the upper bunk used to slice through Garian's
+    # hair even when his entire collision box was outside the bed.
+    for name in ("gpu","far"):
+        for n in walk:
+            frame=rows(out/f"{name}-{n}.png",428,240)
+            gold=sum(r>=208 and g>=128 and b<120 for row in frame[74:96]
+                     for r,g,b in zip(row[600:690:3],row[601:690:3],row[602:690:3]))
+            require(gold>=40,f"Bunk obscures Garian at {n} ({name}, {gold} gold pixels)")
+    print("PASS. Lift descent, landing and bunk walk at both camera distances.",flush=True)
+
+
 def check_planes(root, exe, deck=None):
     # Each rectangle contains only the background, even on the extra
     # refresh. This keeps the test independent of actor and HUD movement.
@@ -409,6 +539,59 @@ def check_gate(root, exe, state):
     require((root/"gate-2/state-1.dss").read_bytes()==(root/"gate-5/state-1.dss").read_bytes(),
             "Gate view changed gameplay")
     print("PASS. Gate floor stays visible across the culling boundary at both widths, identical game state.")
+    check_gate_doors(root,exe,state)
+
+
+def check_gate_doors(root,exe,state):
+    # Start beside the columns, then walk both ways past the projection
+    # limit. A rejected far corner used to remove an entire door panel.
+    fields=(22724,22754,22755,22758,22762,22802,22830)
+    reference=None
+    for aspect,width in ((7,1712),(5,856),(6,1120)):
+        out=root/f"doors-{aspect}"
+        out.mkdir()
+        shutil.copyfile(state,out/"state-1.dss")
+        (out/"positions.txt").write_text("22714 260 384 382\n")
+        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
+            f"aspect={aspect}\ninternal_resolution=2\nvsync=0\ncamera_distance=2\nmotion_rate=1\nhd2d=2\n")
+        args=[exe,"--out",out,"--restore-slot","1","--vblanks","22834","--checkpoint-at","22832",
+              "--input","22730:LEFT,22764:,22774:RIGHT,22822:","--shot",",".join(map(str,fields))]
+        with (out/"test.log").open("wb") as log:
+            subprocess.run(args,check=True,stdout=log,stderr=log,timeout=60,creationflags=subprocess.CREATE_NO_WINDOW,
+                           env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",
+                                    DS_TEST_ROUTE="1",DS_MOTION_TRACE="1"))
+        panels=check_door_panels(out,width,fields,reference)
+        if reference is None:
+            reference=panels
+            saved=(out/"state-1.dss").read_bytes()
+            require(saved!=state.read_bytes(),"Missing gate checkpoint")
+        else:
+            require((out/"state-1.dss").read_bytes()==saved,"Gate panel recovery changed the game state")
+    print("PASS. Gate panels stay visible walking out and back at 16:9, 21:9 and 32:9.")
+
+
+def check_door_panels(out,width,fields,reference=None):
+    panels={0x060e050006073f30,0x060e060006073f4c,0x060e030006073f00,0x060e040006073f1c}
+    found={n:{} for n in range(fields[0],fields[-1]+1)}
+    with (out/"poses.csv").open() as trace:
+        for line in trace:
+            parts=line.split(",")
+            n,key=int(parts[0]),int(parts[3])
+            if n in found and key in panels:
+                require(key not in found[n],f"Duplicate gate panel at {n}")
+                found[n][key]=min(map(int,parts[6::2]))
+    # Only the widest view sees all four panels throughout. Compare the
+    # leftmost corner in half pixels with the right edge at +15% distance.
+    edge=352+width*1.15/2
+    for n,seen in found.items():
+        expected=panels if reference is None else {k for k,x in reference[n].items() if x<edge}
+        require(expected<=seen.keys(),f"Missing visible gate panel at {n}, width {width}")
+    start=width//2+368
+    for n in fields:
+        image=rows(out/f"gpu-{n}.png",width,480)
+        gap=sum(max(row[x:x+3])<8 for row in image[25:330] for x in range(start*3,(start+59)*3,3))
+        require(gap<50,f"Black gap beside gate at {n} ({gap} pixels)")
+    return found
 
 
 def overlap_frames(root,exe,state,name,fields,keys,*,distance=2,rate=1):
@@ -424,6 +607,28 @@ def overlap_frames(root,exe,state,name,fields,keys,*,distance=2,rate=1):
                        env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy"),
                        creationflags=subprocess.CREATE_NO_WINDOW)
     return [rows(out/f"gpu-{n}.png",856,480) for n in fields]
+
+
+def check_copper(root,exe,state):
+    """Let the ladder drop, then climb out of the drained pool across the map change."""
+    fields=(528157,528167,528168,528177,528202,528344,528345,528379,528554,528555)
+    frames=overlap_frames(root,exe,state,"copper",fields,"528257:UP+LEFT")
+    # The rungs are grey. The pillar is blue-green and the climber's
+    # clothes use a separate palette. Check both halves of a motion tick.
+    def rung(row,x):
+        r,g,b=row[3*x:3*x+3]
+        return r==g==b and r>=48
+    for n,frame in zip(fields,frames):
+        if n<528257:
+            # Every column through the middle crosses several rungs and
+            # also has transparent gaps where the pillar must stay visible.
+            counts=[sum(rung(row,x) for row in frame[22:68]) for x in range(230,272)]
+            require(min(counts)>=10 and max(counts)<40,f"Broken rungs over the pillar at {n}")
+        else:
+            # Sample the solid torso, clear of the gap under the raised arm.
+            require(not any(rung(row,x) for row in frame[234:262] for x in range(418,422)),
+                    f"Ladder across Garian's back at {n}")
+    print("PASS. Copper Castle ladder descent and climb through both maps.",flush=True)
 
 
 def check_cafe(root,exe,gate):
@@ -535,13 +740,52 @@ def check_crossing(root, exe, state):
     shutil.copyfile(state,out/"state-1.dss")
     (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\nmotion_rate=0\n"
                                     "aspect=5\ninternal_resolution=2\ntrue_transparency=1\n")
-    args=[exe,"--out",out,"--restore-slot","1","--input","69479:UP+RIGHT,69518:,69521:DOWN+LEFT,69582:",
-          "--vblanks","69588","--checkpoint-at","69585","--shot",",".join(map(str,fields))]
+    walk=["--restore-slot","1","--input","69479:UP+RIGHT,69518:,69521:DOWN+LEFT,69582:",
+          "--vblanks","69588","--checkpoint-at","69585"]
+    args=[exe,"--out",out,*walk,"--shot",",".join(map(str,fields))]
     with (out/"test.log").open("wb") as log:
         subprocess.run(args,check=True,stdout=log,stderr=log,timeout=60,creationflags=subprocess.CREATE_NO_WINDOW,
                        env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",
                                 DS_GPU_TRACE="1",DS_PLANE_TRACE="1"))
     check_crossing_frames(out,fields)
+    # A map handoff can hold the outgoing VDP1 list for 3 or 4 fields.
+    # Check the intervening refreshes too, without screenshot readbacks.
+    moving=root/"crossing-motion"
+    moving.mkdir()
+    shutil.copyfile(state,moving/"state-1.dss")
+    (moving/"settings.ini").write_text((out/"settings.ini").read_text().replace("motion_rate=0","motion_rate=1"))
+    with (moving/"test.log").open("wb") as log:
+        subprocess.run([exe,"--out",moving,*walk],check=True,stdout=log,stderr=log,
+                       timeout=60,creationflags=subprocess.CREATE_NO_WINDOW,
+                       env=dict(os.environ,DS_TEST_WINDOW="1",DS_PLANE_TRACE="1",SDL_AUDIO_DRIVER="dummy"))
+    check_held_motion(moving)
+    require(out.joinpath("state-1.dss").stat().st_size>0 and
+            (out/"state-1.dss").read_bytes()!=state.read_bytes(),"Missing bridge checkpoint")
+    require((out/"state-1.dss").read_bytes()==(moving/"state-1.dss").read_bytes(),
+            "Bridge motion altered gameplay")
+    print("PASS. Both map changes preserve motion and the full gameplay state.")
+
+
+def check_held_motion(folder):
+    samples={}
+    for line in (folder/"cost.csv").read_text().splitlines():
+        n,enhanced,*_,serial,half=map(int,line.split(","))
+        if enhanced:
+            samples[n]=(serial,half)
+    water={}
+    for line in (folder/"steps.csv").read_text().splitlines():
+        n,phase,u,v=line.split(",")
+        water[int(n)]=(int(phase),float(u),float(v))
+    for start,end in ((69487,69490),(69564,69568)):
+        serial=samples[start][0]
+        require(samples[end][0]==serial+1,f"Unexpected update timing at {end}")
+        for n in range(start+1,end):
+            require(samples.get(n)==(serial,1),f"Motion stepped back while holding the same scene at {n}")
+            phase=water[n][0]
+            require(water[n-1][0]<phase<8,f"Stopped or reversed bridge motion at {n}")
+            for axis in (1,2):
+                expected=water[start][axis]+phase/8*(water[end][axis]-water[start][axis])
+                require(abs(water[n][axis]-expected)<.01,f"Water lagged behind the bridge at {n}")
 
 
 def check_crossing_frames(out,fields):
@@ -629,7 +873,7 @@ def main():
     parser.add_argument("--dma-state",type=Path,help="Test the frozen US checkpoint before Bios at field 76585")
     parser.add_argument("--port-state",type=Path,help="Run just the J.Port check with a private US field 1970 state")
     parser.add_argument("--bridge-state",type=Path,help="Run the bird bridge check with a private US field 1932 state")
-    parser.add_argument("--gate-state",type=Path,help="Check the gate floor with a private US field 22708 state")
+    parser.add_argument("--gate-state",type=Path,help="Check the gate floor and moving doors with a private US field 22708 state")
     parser.add_argument("--counter-state",type=Path,help="Check café lights using a private US counter checkpoint")
     parser.add_argument("--basin-state",type=Path,help="Check the basin with a private US field 45525 state")
     parser.add_argument("--bed-state",type=Path,help="Check the wall cabinet with a private US field 52729 state")
@@ -637,6 +881,10 @@ def main():
     parser.add_argument("--log-state",type=Path,help="Check moving platforms with a private US field 59697 state")
     parser.add_argument("--street-state",type=Path,help="Check the café street fight with a private US field 35367 state")
     parser.add_argument("--backgrounds",action="store_true",help="Check the glass walkway and tower in the US title demo")
+    parser.add_argument("--mine-state",type=Path,help="Check lava using a US mine entrance state at field 403733")
+    parser.add_argument("--drizzit-state",type=Path,help="Check Big Drizzit using the US dialogue state at field 437739")
+    parser.add_argument("--lift-state",type=Path,help="Ride the bunk-room lift using a US state at field 488856")
+    parser.add_argument("--copper-state",type=Path,help="Climb the Copper Castle ladder using a US state at field 528117")
     parser.add_argument("--deck-state",type=Path,help="Check the sea using a US ship battle route field 2600 state")
     args = parser.parse_args()
     os.chdir(HOME)
@@ -676,6 +924,14 @@ def main():
         check_port(root,exe,args.port_state)
     if args.backgrounds:
         check_planes(root,exe)
+    if args.mine_state:
+        check_lava(root,exe,args.mine_state)
+    if args.drizzit_state:
+        check_drizzit(root,exe,args.drizzit_state)
+    if args.lift_state:
+        check_lift(root,exe,args.lift_state)
+    if args.copper_state:
+        check_copper(root,exe,args.copper_state)
     if args.deck_state:
         check_planes(root,exe,args.deck_state)
     if any(vars(args).values()):

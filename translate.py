@@ -141,11 +141,16 @@ class ClimaxBody(emit.Body):
             elif a == 0x0601168C:
                 # Garian or an NPC just supplied a visible ground shadow.
                 code = "if (world_view::enabled) world_view::shadow(c.r[11],c.gbr); " + code
-            elif a in (0x06013F5E, 0x060141E8):
-                # P002 just tested the projected model origin. The two
-                # processors project separate vertex tables for static scenery.
-                second = "true" if a == 0x060141E8 else "false"
-                code = f"if (c.t && world_view::enabled) world_view::outside_model(c.r[9],{second}); " + code
+            elif a in (0x06013F5E, 0x060141E8, 0x060175D8, 0x06017784):
+                # Observe the origin rejection in both processors' indexed
+                # and direct XYZ routines. Leave the game's branch intact.
+                second = "true" if a in (0x060141E8, 0x06017784) else "false"
+                direct = "true" if a in (0x060175D8, 0x06017784) else "false"
+                code = f"if (c.t && world_view::enabled) world_view::outside_model(c.r[9],{second},{direct}); " + code
+            elif a in (0x0601904C, 0x0601906C, 0x0601908C, 0x060190EC):
+                # One corner was marked invalid before the normal screen
+                # checks. R1 still identifies the active projection table.
+                code = "if (!c.t && world_view::enabled) world_view::clipped_face(c.r[10],c.r[11],c.r[9],c.r[1]); " + code
             elif a == 0x060192D0:
                 # The four original depths are still available as a quad or sprite is queued.
                 code = "if (stair_camera::pending) stair_camera::surface(c.r[10],c.r[12],c.r[9]); " + code
@@ -158,6 +163,13 @@ class ClimaxBody(emit.Body):
             elif a == 0x06019502:
                 code = "if (world_view::enabled) world_view::queue(c.r[10],c.r[0],c.r[9],0); " + code
                 code = "if (stair_camera::pending) stair_camera::shadow(c.r[10],c.r[0]); " + code
+        elif (a == 0x060304EA and self.img.base == BASES[506]
+              and self.img.u32(self.img.base) == 0xA0020009 and self.f.entry == 0x060301C8):
+            # P506 can dispatch several file-menu updates between pad polls.
+            # Consume its pressed bits after the active handler has read them,
+            # before the next page can reuse Confirm or move a second time.
+            # Leave the held and previous pad words to the original interrupt.
+            code = "st32(0x06036654u,0); " + code
         elif self.img.base == BASES[4]:
             # Only enter the native glyph loop after the confirm/choice
             # branches. R10 survives calls and mid-update save states.

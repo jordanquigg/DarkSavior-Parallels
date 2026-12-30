@@ -120,7 +120,7 @@ internal sealed class BuilderWindow : Form {
         browse.Enabled=true;
         browse.Text="Browse…";
         status.ForeColor=Paper;
-        status.Text="First build downloads about 293 MB of portable tools. Allow 2 GB of free space.";
+        status.Text="Build tools are included. Allow several minutes and 2 GB of free space.";
         hint.Text="The game stays on this PC. Keep the disc files in place after building.";
         percent.Text="";
         progress.Width=0;

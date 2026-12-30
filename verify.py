@@ -103,6 +103,42 @@ def check_movie_skip(image, out, full):
     print(f"PASS. Reached Start and the save menu in {len(cases)} of {len(cases)} opening skip tests.", flush=True)
 
 
+def check_file_erase(image, root, empty):
+    # The US game keeps three files in a single BUP record. Give each a
+    # distinct play time in a private copy of the game's own empty bank.
+    bank = bytearray(empty)
+    require(len(bank)==2016 and bank[0x44:0x47]==bytes(3), "Expected an empty US file bank")
+    bank[0x44:0x48] = bytes([1,1,1,2])
+    slots = [slice(0x120+i*0x240,0x120+(i+1)*0x240) for i in range(3)]
+    for i,slot in enumerate(slots):
+        bank[slot.start+0x1be] = i+1
+    bank[32:36] = sum(bank[36:]).to_bytes(4,"big")
+    start = "257:START,271:,650:START,660:,810:A,820:"
+    choose = start + ",1240:DOWN,1251:,1300:A,1310:"
+    confirm = ",1410:A,1435:"
+    folder = root/"erase"
+    folder.mkdir()
+    save = folder/"backup.bin"
+    save.write_bytes(bank)
+    play(image,folder,1510,[1450],choose+confirm+",1470:A,1482:","no")
+    require(save.read_bytes()==bank, "Default No unexpectedly changed a save")
+    # Selecting the current file directly and navigating to another file
+    # have different timing. A held confirm must never also select No.
+    for index,moves in [(2,""),(1,",1360:UP,1370:"),(0,",1340:UP,1350:,1380:UP,1390:")]:
+        save.write_bytes(bank)
+        keys = choose + moves + confirm + ",1470:UP,1482:,1530:A,1542:"
+        play(image,folder,1590,[1450,1500,1580],keys,f"yes-{index+1}")
+        erased = save.read_bytes()
+        expected = bytes(i!=index for i in range(3))
+        require(erased[0x44:0x47]==expected, f"Erase did not clear only file {index+1}")
+        require(all(erased[s]==bank[s] for i,s in enumerate(slots) if i!=index),
+                "Erase changed a neighbouring file")
+    body = play(image,folder,1210,[1190],start,"reopen")
+    require("BUP: read DARKSAVE_01" in body and "BUP: wrote" not in body and save.read_bytes()==erased,
+            "Erased file bank did not survive restart")
+    print("PASS. Erase defaults to No, deletes only the selected file on Yes and survives restart.",flush=True)
+
+
 def extended(image, out, save):
     play(image, out / "ship", 8520, SHIP_FRAMES, SHIP, "ship")
     print("PASS. Cabin, corridor, cargo bay and movement.", flush=True)
@@ -156,6 +192,7 @@ def verify(image, full=False):
     require("BUP: read DARKSAVE_01" in reload and "BUP: wrote" not in reload,
             "The next process did not read back the backup record cleanly.")
     require(original == save.read_bytes(), "Backup changed during readback.")
+    check_file_erase(image,out,original)
     print(f"PASS. Rejected bad inputs. All {len(FRAMES)} frames matched, audio active, "
           "two rooms, no SH-2 fallback, save file reopened.", flush=True)
     if full:

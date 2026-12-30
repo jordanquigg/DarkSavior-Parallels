@@ -32,7 +32,7 @@ cbuffer Params:register(b0) {
     float LocalLights,Bloom,Haze,Tone;
     float Focus,Vignette,FocusDepth,Focal;
     float Projection;
-    uint Sources,Pad0,Pad1;
+    uint Sources,ExtendPlane,Pad1;
     LocalLight lights[128];
     uint4 lightBins[128];
 };
@@ -542,6 +542,9 @@ uint3 composeScene(uint2 p,out uint tag,out uint info){
     uint i=p.y*W+p.x, base=hits[i], effect=hits[i+W*H];
     uint2 v=p/S;
     uint3 b=bg[v.y*(352+2*SourceBorder)+v.x+(SourceBorder-Border)];
+    // Only an empty, black back screen has both priority and colour zero.
+    // Continue the repeating floor underneath sprites at its original edge.
+    if(ExtendPlane!=0 && b.x==0)b.z|=16u;
     // Restore the translucent panel only under recognised native glyphs.
     // Keep the scene at its real render resolution behind the lettering.
     if(DialogueFont!=0 && (b.z&64)!=0){b.x&=0xff000000u;b.z|=1u;}

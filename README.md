@@ -12,13 +12,13 @@
 
 **Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
 
-> **Which version should I use?** The [published preview](https://github.com/jordanquigg/DarkSavior-Parallels/releases) is the quickest way to play. This page describes the current source on `main`. For HD-2D lighting, in-window state loads and Undo load, [build the current source](#build-the-current-source).
+> **[Download Preview 15 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.15)** for HD-2D lighting, in-window state loads, Undo load and offline setup. The builder includes the tools needed to compile the player.
 
 ## Play on Windows
 
-1. Download the **Windows-x64.zip** asset from [Releases](https://github.com/jordanquigg/DarkSavior-Parallels/releases) and extract it to a writable folder.
+1. Download the **Windows-x64.zip** asset from [Releases](https://github.com/jordanquigg/DarkSavior-Parallels/releases) and extract the entire archive to a writable folder. Keep `tools` beside `Parallels.exe`.
 2. Open **Parallels.exe**. Drop in your **Dark Savior (USA)** CUE or choose **Browse**.
-3. Select **Build game**. The first build downloads the tools, checks the disc, translates the game code and tests the player. Allow several minutes.
+3. Select **Build game**. The builder checks the disc, translates the game code and tests the player offline. Allow several minutes.
 4. Choose **Play game**. For later sessions, open `PC\DarkSavior.exe` directly. Keep the disc files where the player can read them.
 
 Press **Enter** or **Start** at the title, then **Z** or the bottom face button to confirm. **F1** or **Back/View** opens settings.
@@ -30,9 +30,9 @@ Press **Enter** or **Start** at the title, then **Z** or the bottom face button 
 | Game | **Dark Savior (USA), MK-81304 V1.000** for Sega Saturn |
 | Recommended image | Original CUE with both BIN tracks beside it, including CD audio |
 | Data-only image | Original US ISO or raw Mode 1 BIN. The separate CD audio track will be absent. |
-| PC | Windows 10 or 11 x64, .NET Framework 4.8, 2 GB free in addition to your disc |
+| PC | Windows 10 or 11 x64, .NET Framework 4.8, 2 GB free after extraction, in addition to your disc |
 | Graphics | Direct3D 11 feature level 11.0 for enhancements. Software 1× is available. |
-| First build | About 293 MB of tool downloads for the portable builder. No separate BIOS or system compiler installation needed. |
+| First build | The Windows ZIP includes Python, the compiler, SDL3 and saturnkit. No separate BIOS or tool installation is needed. |
 
 The builder checks the image locally. European and Japanese releases, CHD files and ISOs rebuilt from loose files are unsupported. If the player loses track of your disc, drag the CUE onto `DarkSavior.exe`.
 
@@ -40,7 +40,7 @@ The builder checks the image locally. European and Japanese releases, CHD files 
 
 - **Widescreen and ultrawide.** Render 3D scenery up to 4× at 16:9, 21:9 or 32:9. Dialogue and the HUD stay centred. Adjust camera distance and soften stair movement while keeping jumps responsive.
 - **[60 FPS motion](GUIDE.md#60-fps-motion).** Draw an intermediate pose for compatible scenes. Movement, combat, timers and sprite animation keep the game’s own timing.
-- **[HD-2D](GUIDE.md#hd-2d).** Choose Off, Light, Full or Custom. Soften shadows under characters, light the walls around torches and neon signs, or gently blur distant scenery outdoors. Hold **Space** or **Y** in Video and tap left or right to compare the same frame.
+- **[HD-2D](GUIDE.md#hd-2d).** Choose Off, Light, Full or Custom. Soften shadows under characters, light the walls around torches and neon signs, or gently blur distant scenery in any 3D scene. Hold **Space** or **Y** in Video and tap left or right to compare the same frame.
 - **[Artwork and text](GUIDE.md#hd-dialogue-font).** Blend checkerboard transparency, switch on the optional HD dialogue font or load a [texture pack](TexturePacks.txt). **Shift+F12** creates a local guide to replacement filenames.
 - **Modern or Original controls.** Remap keyboard and controller independently. Reveal the rest of the current line without advancing it or choosing an answer.
 - **[Save states](GUIDE.md#save-states).** Five separate profiles, each with **three slots**. Each slot keeps a thumbnail, timestamp and previous version. Load in the same window, optionally pause, or undo the last load.
@@ -71,7 +71,7 @@ The project includes the Windows builder, translator, runtime adaptations, rende
 
 ### Make the graphical builder
 
-On Windows with Python 3.12 and the .NET Framework C# compiler, run these commands from a checkout or extracted [source ZIP](https://github.com/jordanquigg/DarkSavior-Parallels/archive/refs/heads/main.zip). This step requires no disc.
+On Windows with Python 3.12 and the .NET Framework C# compiler, run these commands from a checkout or extracted [source ZIP](https://github.com/jordanquigg/DarkSavior-Parallels/archive/refs/heads/main.zip). Packaging requires no disc. The first run downloads the tools into `build/release-tools` and checks their SHA-256 hashes against [bundle_tools.py](bundle_tools.py). Later runs reuse the verified cache.
 
 ```powershell
 python package_builder.py --windows 0.1.0-local
@@ -94,7 +94,9 @@ See the [source guide](CONTRIBUTING.md) for a map of the code, dependency pins a
 
 ### RecompLauncher
 
-The Windows ZIP includes an experimental [Easy Setup profile](recomplauncher.json). In a local developer setup, add the extracted folder, choose your CUE and run setup. **Play** starts the generated player. RecompLauncher stores its own player and saves in its data folder. Public catalogue inclusion requires separate review.
+The Windows ZIP contains an [Easy Setup profile](recomplauncher.json). Select your **US .cue** with both tracks beside it, run setup and choose **Play**. Keep the original files in place. A data-only image leaves out the CD audio track. The launcher has 14 settings. Press **F1** in the game for the full set of options.
+
+The launcher keeps its own installation in `recompdata`. The profile lists the five in-game save banks and `PC/settings.ini` for backup. Save states stay local. The [standalone builder](#play-on-windows) works independently of catalogue approval.
 
 ## Report a problem
 

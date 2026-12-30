@@ -87,11 +87,11 @@ static bool gpu_plane_pose(const uint8_t* table,const uint8_t* lines,gpu::PlaneP
 
 // The supported planes use 8-bit, 8x8 cells with one-word pattern names and
 // no flips. Decode a tile at a time to avoid a map lookup per texel.
-static bool gpu_plane_map(const RotParam& p,uint32_t* rgb,unsigned width,unsigned height,unsigned top=0){
+static bool gpu_plane_map(const RotParam& p,uint32_t* rgb,unsigned width,unsigned height,unsigned top=0,unsigned left=0){
     const auto& s=p.chr;
     if(s.bitmap || s.colors!=1 || s.cell2x2 || !s.word1 || !s.cnsm || (s.supp&0x1c))return false;
     uint32_t colours[256];
-    const unsigned page=p.plane[0]+2*(top/8)*64;
+    const unsigned page=p.plane[0]+2*((top/8)*64+left/8);
     const unsigned palette=vw(page)&0x7000;
     for(unsigned i=0;i<256;++i)colours[i]=cram(s.caos+(palette>>4)+i,nullptr);
     for(unsigned y=0;y<height;y+=8)for(unsigned x=0;x<width;x+=8){
@@ -117,26 +117,38 @@ static unsigned gpu_rotation_plane(const Rbg& r){
     w.continuous=false;
     // Continuous water owns the linked surfaces. Other repeating
     // backgrounds can be enabled or disabled independently.
-    if(scene.water==Water::Native || (scene.water==Water::Local && !smoothPlanes))return 0;
+    if(scene.water==Water::Native)return 0;
     const bool aligned=scene.water!=Water::Local;
     const auto& p=r.par[0];
     // Entering a scripted camera on the same map can leave the plane and
     // its projection unchanged. Validate those directly in either mode.
     if(!r.on || r.mode!=2 || !p.coef || p.coef1w ||
-       p.coef_mode || p.dkax || p.dkast!=1024 || p.over || p.chr.plane_w!=1 || p.chr.plane_h!=1 ||
+       p.coef_mode || p.dkax || p.dkast!=1024 || (p.over!=0 && p.over!=2) ||
+       p.chr.plane_w!=1 || p.chr.plane_h!=1 ||
        p.plane[0]<0x40000 || p.plane[0]>0x46000)return 0;
     for(auto page:p.plane)if(page!=p.plane[0])return 0;
     // Check the actual 64 by 64 tile page, including the palette bits,
     // on both axes. Alternate story routes reuse planes with different
     // room numbers, and the game switches the tile page during animation.
-    auto repeats=[&](unsigned tiles){
+    auto repeats=[&](unsigned tiles,unsigned skip=0){
         const auto* grid=g_vdp2_vram+p.plane[0];
         if(std::memcmp(grid,grid+128*tiles,128*(64-tiles)))return false;
+        grid+=2*skip;
         for(unsigned y=0;y<tiles;++y,grid+=128)
-            if(std::memcmp(grid,grid+2*tiles,128-2*tiles))return false;
+            if(std::memcmp(grid,grid+2*tiles,128-2*(tiles+skip)))return false;
         return true;
     };
-    const unsigned side=repeats(16)?128:repeats(32)?256:0;
+    // The mine's clipped lava pages repeat every five cells. The last
+    // cell of a partial repeat spills into column zero on the next row.
+    // Read the second complete repeat at the same phase, avoiding that
+    // column and the seam where the 512-pixel page restarts.
+    const bool clipped=p.over==2;
+    unsigned side=0;
+    if(clipped){
+        if(!repeats(5,1) || repeats(1,1))return 0;
+        side=40;
+    }else if(repeats(16))side=128;
+    else if(repeats(32))side=256;
     if(!side || (aligned && side!=128))return 0;
     const unsigned address=(((reg(0xbc)&7u)<<16 | reg(0xbe))*2u)&0x7ff7c;
     const unsigned coeff=coef_addr(r,p,p.ka0)*2;
@@ -145,6 +157,17 @@ static unsigned gpu_rotation_plane(const Rbg& r){
     PlanePose next{};
     bool advance=layers.next && gpu_plane_pose(g_wram_h+0xde060,g_wram_h+0xfd500,next);
     if(aligned){
+        // During a handoff P002 can leave the staged rotation table one
+        // pose behind the completed geometry. Swamp water has no scroll
+        // of its own. For pure translation, use the two captured eyes and
+        // let align() below apply each map's origin and camera height.
+        if(scene.water==Water::Swamp && layers.next && layers.next->water==Water::Swamp &&
+           scene.basis==layers.next->basis && scene.focal==layers.next->focal){
+            next=w.pose;
+            next.u[3]+=(layers.next->eye[0]-scene.eye[0])*.5f;
+            next.v[3]+=(layers.next->eye[2]-scene.eye[2])*.5f;
+            advance=true;
+        }
         // One water texel spans two world units. Add the map shift to
         // the live plane, keeping the ship's own animated displacement.
         // The hardware can change the local waterline one draw before
@@ -171,11 +194,11 @@ static unsigned gpu_rotation_plane(const Rbg& r){
     w.half=w.pose;
     if(advance){
         for(int i=0;i<4;++i){
-            w.half.u[i]=(w.pose.u[i]+next.u[i])*.5f;
-            w.half.v[i]=(w.pose.v[i]+next.v[i])*.5f;
+            w.half.u[i]=layers.between(w.pose.u[i],next.u[i]);
+            w.half.v[i]=layers.between(w.pose.v[i],next.v[i]);
         }
-        w.half.centre=(w.pose.centre+next.centre)*.5f;
-        w.half.slope=(w.pose.slope+next.slope)*.5f;
+        w.half.centre=layers.between(w.pose.centre,next.centre);
+        w.half.slope=layers.between(w.pose.slope,next.slope);
     }
     // At the tower the camera can pitch up until table B's cloud strip
     // appears. Its lower edge (map row 256) follows A's horizon. Include
@@ -196,11 +219,16 @@ static unsigned gpu_rotation_plane(const Rbg& r){
         const uint8_t* b=g_wram_h+0xfe244;
         const float nextX=int16_t(uint16_t(b[0x44])<<8 | b[0x45]);
         if(advance && std::abs(nextX-w.pose.skyX)<=32)
-            w.half.skyX=(w.pose.skyX+nextX)*.5f;
+            w.half.skyX=layers.between(w.pose.skyX,nextX);
     }
+    // A full, opaque repeat can continue beyond the finite page into
+    // empty backdrop. Respect layer windows, priority effects and fades.
+    w.extend=clipped && r.prio && !(wctl_of(L_RBG0)&0x8f) && !(reg(0xea)&0x300) &&
+             !(reg(0xac)&0x8000) && r.offset==bool(reg(0x110)&32) &&
+             (!r.offset || r.offset_b==bool(reg(0x112)&32));
     // Only the projection advances at the half step. Keep this field's
     // animation cel, colours, priority and compositing controls.
-    return gpu_plane_map(p,w.rgb,side,side)?side:0;
+    return gpu_plane_map(p,w.rgb,side,side,0,clipped?side:0)?side:0;
 }
 
 static void gpu_background(int x,int y,const Pix& first,const Pix& second,bool hidden,

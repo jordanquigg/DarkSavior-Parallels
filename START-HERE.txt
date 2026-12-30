@@ -1,12 +1,13 @@
 DARK SAVIOR   /   PARALLELS                             WINDOWS x64
 Experimental preview
 
-1. Extract this entire ZIP to a writable folder. Keep 2 GB free.
+1. Extract this entire ZIP to a writable folder. Keep 2 GB free
+   after extraction. Leave the tools folder beside Parallels.exe.
 2. Open Parallels.exe and browse to your own Dark Savior (USA) disc.
    Pick the .cue with both .bin tracks beside it for CD audio.
    A data ISO or the first BIN works without the CD audio track.
-3. Choose Build game. The first build downloads about 293 MB of portable
-   tools and may take several minutes. No administrator access, Git,
+3. Choose Build game. The included tools build and check the player
+   offline. Allow several minutes. No administrator access, Git,
    system Python, compiler installation or separate Saturn BIOS is needed.
 4. Select Play game. Next time you can open PC\DarkSavior.exe directly.
 
@@ -22,8 +23,10 @@ save-state menu. Use in-game saves for long-term progress.
 
 Before updating, close the game and back up PC\saves and PC\settings.ini.
 Extract a newer ZIP into this same folder and run Parallels.exe again.
-With RecompLauncher, use Easy Setup and Play instead. Its Data folder
-holds the PC folder and build cache.
+With RecompLauncher, select the .cue in Easy Setup, then choose Play.
+The launcher runs the builder automatically. Its recompdata folder holds
+the PC folder and build cache. Backups include the five in-game save
+profiles and settings. Save states stay local to the installation.
 
 No original game files are included. Keep the generated player, build
 cache, saves and disc image private. The licence applies to the project's

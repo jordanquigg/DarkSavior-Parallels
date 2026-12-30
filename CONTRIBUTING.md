@@ -35,7 +35,7 @@ For lighting changes, compare the same camera position with **Local lights** at 
 ## Dependencies
 
 - [setup_tools.py](setup_tools.py) pins [saturnkit](https://github.com/vs-sr-dev/saturnkit/tree/3e03fb9f838b229d959f9f15f31b49fafbce4c04) and the [SDL3 MinGW distribution](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22). Local runtime changes belong in the project, so the upstream checkout can stay clean.
-- The portable builder uses [embedded Python](https://www.python.org/downloads/release/python-31210/) and [WinLibs GCC](https://github.com/brechtsanders/winlibs_mingw/releases/tag/16.2.0posix-23.1.3-14.0.0-ucrt-r3). The bootstrap and worker contain the download hashes.
+- The portable builder includes [embedded Python 3.12.10](https://www.python.org/downloads/release/python-31210/) and the x64 components of [LLVM-MinGW 20261215](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215). [bundle_tools.py](bundle_tools.py) pins the downloads and the compiler subset. [Parallels.cs](builder/Parallels.cs) verifies Python before starting the worker, which checks the other tools. The direct source build uses GCC.
 - The optional typeface has a [CC0 notice](licenses/MFB-Oldstyle.txt). [generate_font.py](generate_font.py) documents how to regenerate the bundled glyph table.
 
 ## Before opening a pull request

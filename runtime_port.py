@@ -365,7 +365,8 @@ static void line(const Cmd& c, Pt p0, Pt p1, int v, Rgb g0, Rgb g1) {
             # The first P002 command clears the screen. Clip setup, local
             # coordinates and VDP2 overlays (including the timer) stay fixed.
             # Offset the private copy before clipping.
-            ('static void draw() {', '''static int vertices(const uint8_t* b);
+            ('static void draw() {', '''#include "gpu_held.inc"
+static int vertices(const uint8_t* b);
 static void draw() {'''),
             ('            command(rc.b, a);', '''            if (stair_camera::height && a && a/32 < stair_camera::drawing.size() && (ctrl & 15) <= 7) {
                 const auto& shift = stair_camera::drawing[a/32];
@@ -459,7 +460,7 @@ static void draw() {'''),
 void vdp2_compose(Frame& f) {'''),
             ('    const std::vector<RasterWrite>& raster = video_raster_writes();',
              '''    const std::vector<RasterWrite>& raster = video_raster_writes();
-    if(enhanced)gpu::layers.plane.side=raster.empty()?gpu_rotation_plane(rbg):0;'''),
+    if(enhanced)gpu::layers.plane.side=raster.empty() && !(hide&2)?gpu_rotation_plane(rbg):0;'''),
             ('    if (!(tvmd & 0x8000)) return;', '''    const bool enhanced=gpu::prepare(f.w==352 && f.h==240 && (tvmd&0x8000),sat_vblanks());
     dialogue::begin(f.w==352 && f.h==240 && (tvmd&0x8000));
     if (!(tvmd & 0x8000)) return;'''),

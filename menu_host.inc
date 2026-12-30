@@ -53,7 +53,7 @@ static void apply_changes(const ui::Options& old) {
     if (changed(ui::Aspect)) frame_view();
     if (changed(ui::Filter) || changed(ui::Brightness) || changed(ui::Colour) || changed(ui::Aspect) || changed(ui::Resolution)
         || changed(ui::CameraDistance) || changed(ui::MotionRate) || changed(ui::Transparency)
-        || changed(ui::HDDialogue) || changed(ui::Textures) || old.effects()!=ui::opt.effects())
+        || changed(ui::Backgrounds) || changed(ui::HDDialogue) || changed(ui::Textures) || old.effects()!=ui::opt.effects())
         upload(*g_last);
     audio_gain();
     panel.dirty = needsSave = true;

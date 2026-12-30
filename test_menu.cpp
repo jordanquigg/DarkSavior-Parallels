@@ -642,7 +642,14 @@ static bool SDLCALL inspect_frame(SDL_Renderer* r) {
             check(menuOpen && panel.mode==ui::Panel::Browse && !ui::opt.mapping(ui::Controller)[1],"clear and cancel");
             mouse(panel.cellX+panel.cellW+50,panel.listY()+panel.rowH+19);
             button(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+            step=47;
+            break;
+        case 47:
+            check(panel.row==panel.bindingRow+ui::bindings::West && panel.mode==ui::Panel::Browse,
+                  "Modern Attack row after rebinding");
+            capture_menu("capture-chance");
             wheel(-100);
+            step=41;
             break;
         case 41:
             check(ui::opt.mapping(ui::Controller)[3]==ui::bindings::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&

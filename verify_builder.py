@@ -10,6 +10,7 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
+from bundle_tools import BUNDLED
 from package_builder import FILES, validate, worker_sources
 
 ROOT = Path(__file__).resolve().parent
@@ -27,8 +28,12 @@ def inspect(archive, schema=None):
             compile((ROOT / name).read_bytes(), name, "exec")
     with ZipFile(archive) as z:
         expected = ["Parallels.exe", "recomplauncher.json", "START-HERE.txt", "LICENSE",
-                    "licenses/MFB-Oldstyle.txt", "licenses/saturnkit.txt", "licenses/saturn-recomp.txt"]
-        require(z.testzip() is None and sorted(z.namelist()) == sorted(expected), "Unexpected Windows ZIP contents")
+                    *[name for name in FILES if name.startswith("licenses/")]]
+        tools = {"tools/" + name: digest for name, digest in BUNDLED.items()}
+        require(sorted(z.namelist()) == sorted(expected + list(tools)), "Unexpected Windows ZIP contents")
+        for name, digest in tools.items():
+            with z.open(name) as file:
+                require(hashlib.file_digest(file, "sha256").hexdigest() == digest, f"Invalid {name}")
         for name in expected[1:]:
             require(z.read(name) == (ROOT / name).read_bytes(), f"Stale {name}")
         exe = z.read("Parallels.exe")
@@ -44,6 +49,12 @@ def inspect(archive, schema=None):
         import jsonschema
         jsonschema.Draft7Validator(json.loads(schema.read_bytes())).validate(profile)
     require(profile["format"] == 1 and profile["inputs"][0]["id"] == "game", "Unexpected launcher input")
+    # The launcher passes Track 1 alone unless the *label* names the sheet.
+    require(".cue" in profile["inputs"][0]["label"].lower(), "CUE sheet would lose CD audio")
+    require(profile["inputs"][0]["check"] == {"iso9660": "0BOOT.BIN"}, "Wrong game check")
+    keys = [key for setting in profile["settings"] for key in setting["defaults"]]
+    require(len(keys) == len(set(keys)) and {"Video/motion_rate", "Audio/cd_volume"} <= set(keys),
+            "Missing or overlapping launcher controls")
     require(profile["start"]["opens"] == "game" and not profile["prepare"].get("keeps_copy"), "Incorrect setup semantics")
     require(set(profile["saves"]) == {"{data}/PC/settings.ini", "{data}/PC/saves/backup.bin",
             *("{data}/PC/saves/profile-%d/backup.bin" % i for i in range(2, 6))}, "Private files in backups")
@@ -56,21 +67,28 @@ def exercise(archive, profile, image=None):
     with tempfile.TemporaryDirectory(prefix="Test setup ", dir=ROOT/"build") as temp:
         folder = Path(temp)
         install = folder / "App"
-        data = folder / "Data"
-        data.mkdir()
+        data = install / "recompdata"
+        data.mkdir(parents=True)
+        scratch = install / ".recomplauncher-tmp"
+        scratch.mkdir()
         with ZipFile(archive) as z:
             z.extractall(install)
         env = dict(os.environ, RECOMPLAUNCHER="1", RECOMPLAUNCHER_DATA=str(data),
+                   RECOMPLAUNCHER_MODE="desktop", TEMP=str(scratch), TMP=str(scratch), TMPDIR=str(scratch),
                    PATH=os.pathsep.join((os.environ["SystemRoot"] + r"\System32", os.environ["SystemRoot"])))
 
         def run(mode, disc, status, extra=()):
             action = profile[mode]
             require(action["program"] == ["Parallels.exe"], "Unexpected executable")
             cmd = [install / "Parallels.exe", *(a.replace("{input:game}", str(disc)) for a in action["args"]), *extra]
-            result = subprocess.run(cmd, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            result = subprocess.run(cmd, cwd=install, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, timeout=3600, creationflags=subprocess.CREATE_NO_WINDOW)
             output = result.stdout.decode("utf-8", errors="replace")
-            require(result.returncode == status, f"{mode} failed ({result.returncode})\n{output[-500:]}")
+            if result.returncode != status:
+                log = data / "cache/.parallels/build.log"
+                if log.exists():
+                    print(log.read_text(encoding="utf-8", errors="replace")[-1600:])
+                raise RuntimeError(f"{mode} failed ({result.returncode})\n{output[-500:]}")
             if mode == "prepare":
                 values = [float(line.split()[1]) for line in output.splitlines() if line.startswith("progress ")]
                 require(values == sorted(values) and all(0 <= n <= 1 for n in values), "Invalid progress")
@@ -88,21 +106,30 @@ def exercise(archive, profile, image=None):
         broken = folder / "bad.iso"
         broken.write_bytes(bytes(2048))
         run("prepare", broken, 2)
-        run("prepare", image, 0)
+        output = run("prepare", image, 0)
+        if image.suffix.lower() == ".cue":
+            require("verified with CD audio" in output, "CUE did not keep both tracks")
         for item in profile["prepare"]["done"]:
             require(Path(item.replace("{data}", str(data))).is_file(), f"Missing {item}")
         require(not (install / "PC").exists() and not (install / ".parallels").exists(), "Data in the installation")
         pc = data / "PC"
         require(Path((pc / "disc.txt").read_text(encoding="utf-8").strip()) == image, "Wrong disc selected")
         run("start", image, 0, ["--headless", "--vblanks", "4"])
-        (pc / "settings.ini").write_text("[Video]\nfullscreen=0\n")
+        (pc / "settings.ini").write_text("[Video]\nfullscreen=0\naspect=5\n[Audio]\ncd_volume=65\n")
         (pc / "saves/state-1.dss").write_bytes(b"private test fixture")
+        for item in profile["saves"][:-1]:
+            file = Path(item.replace("{data}", str(data)))
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(b"save test fixture")
         def fingerprints():
-            return {f: hashlib.sha256((pc / f).read_bytes()).digest() for f in
-                    ("disc.txt", "DarkSavior.exe", "SDL3.dll", "settings.ini", "saves/state-1.dss", "parallels.json")}
+            files = [pc / n for n in ("disc.txt", "DarkSavior.exe", "SDL3.dll", "settings.ini", "parallels.json")]
+            return {p: hashlib.sha256(p.read_bytes()).digest() for p in files + list((pc / "saves").rglob("*")) if p.is_file()}
         original = fingerprints()
         run("prepare", broken, 2)
-        require("Already built" in run("prepare", image, 0), "Did not reuse the validated game")
+        repeat = run("prepare", image, 0)
+        require("progress 1 Already built" in repeat, "Did not reuse the validated game")
+        require(len({line.split()[1] for line in repeat.splitlines()
+                     if line.startswith("progress ") and float(line.split()[1]) < 1}) <= 1, "Unexpected build window")
         require(fingerprints() == original, "Existing player or save changed")
         print("PASS. Build, boot, malformed image, repeat preparation and preservation.", flush=True)
 
@@ -111,7 +138,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zip", type=Path, help="Windows ZIP, defaults to the newest local package")
     parser.add_argument("--schema", type=Path, help="Local copy of the official schema, requires jsonschema")
-    parser.add_argument("--image", type=Path, help="Run a fresh portable build with downloads and your own US disc")
+    parser.add_argument("--image", type=Path, help="Run a fresh offline build using your own US disc")
     args = parser.parse_args()
     archive = args.zip or max((ROOT/"dist").glob("*-Windows-x64.zip"), key=lambda f: f.stat().st_mtime, default=None)
     if not archive:

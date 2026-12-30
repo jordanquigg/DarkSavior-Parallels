@@ -19,10 +19,46 @@ Position position(uint32_t addr) {
 }
 struct Prop {
     Box bounds{};
-    bool checked=false;
+    bool checked=false,gate=false;
     void load(uint32_t owner) {
         checked=true;
         measure(ld32(owner+24)&0x07ffffffu,position(owner));
+    }
+    // Direct models use live signed XYZ offsets. Only accept an entire
+    // model made of one two-sided panel. The first vertex is the culling
+    // reference, which need not lie on the panel.
+    void load_gate(uint32_t owner) {
+        checked=true;
+        const unsigned v=ld32(owner+16)&0x07ffffffu,f=ld32(owner+28)&0x07ffffffu;
+        if(v<0x06000000 || v>0x06100000-32 || f<0x06000000 || f>0x06100000-12 ||
+           ld16(v)!=5 || ld16(f)!=8 || !(ld8(f+2)&32) || ld8(f+10)!=255)return;
+        const auto origin=position(owner);
+        Box box{};
+        Position corners[4];
+        for(unsigned i=0;i<4;++i){
+            const unsigned id=ld8(f+4+i);
+            if(id>=5)return;
+            const auto p=position(v+2+id*6);
+            Position point{origin.x+p.x,origin.y+p.y,origin.z+p.z};
+            corners[i]=point;
+            if(!i)box={point,point};
+            else{
+                box.lo={std::min(box.lo.x,point.x),std::min(box.lo.y,point.y),std::min(box.lo.z,point.z)};
+                box.hi={std::max(box.hi.x,point.x),std::max(box.hi.y,point.y),std::max(box.hi.z,point.z)};
+            }
+        }
+        const bool alongX=box.lo.x!=box.hi.x;
+        if(alongX==(box.lo.z!=box.hi.z))return;
+        unsigned seen=0;
+        for(auto p:corners){
+            if((p.x!=box.lo.x && p.x!=box.hi.x) || (p.y!=box.lo.y && p.y!=box.hi.y) ||
+               (p.z!=box.lo.z && p.z!=box.hi.z))return;
+            const unsigned column=alongX ? p.x==box.hi.x : p.z==box.hi.z;
+            seen|=1u<<(column+2*(p.y==box.hi.y));
+        }
+        if(seen!=15)return;
+        bounds=box;
+        gate=true;
     }
     void measure(uint32_t addr,Position origin) {
         auto axis=[&](int centre,int& low,int& high) {
@@ -60,6 +96,7 @@ struct PreviewModel {
 struct Table {
     Position actors[96]{};
     Box moving[96]{};
+    Prop models[96]{};
     Prop props[512]{};
     std::array<bool,512> replaced{};
     bool crossing=false;
@@ -70,7 +107,6 @@ struct Table {
     int neighbour=-1,correction=0;
     int focal=0;
     uint16_t focusDepth=0;
-    bool outdoors=false;
     std::vector<Fixture> lights;
     std::vector<PreviewModel> previewModels;
     Water water=Water::Local;
@@ -258,7 +294,7 @@ void join_terrain(const uint8_t* texture) {
 
 // Dynamic models occupy the actor table but issue textured faces. Only
 // match moving pieces to each other, never to scenery behind a platform.
-void join_platforms() {
+void join_platforms(const uint8_t* texture) {
     struct Side { unsigned index; size_t command; };
     static std::vector<Side> sides;
     sides.clear();
@@ -271,6 +307,22 @@ void join_platforms() {
         if(index>=96 || (owner&255))continue;
         const Box& box=ready.moving[index];
         if(box.hi.y<=box.lo.y)continue;
+        // A lift hides the shaft underneath it with long solid black
+        // panels. The wall and mask round their endpoints independently.
+        // Give the mask one native pixel of horizontal overlap so a red
+        // girder can't flicker through at high resolutions.
+        auto& [a,b,c,d]=q.p;
+        if(q.w==8 && q.h==8 && q.src+32<=524288 && q.color*8+32<=524288 &&
+           a.y-d.y>height && b.y-c.y>height && (a.x-b.x)*(d.x-c.x)>0){
+            const auto* ink=texture+q.src;
+            const unsigned entry=*ink&15;
+            const auto* rgb=texture+q.color*8+2*entry;
+            if(entry && *ink==entry*17 && !(((rgb[0]<<8)|rgb[1])&0x7bde) &&
+               std::all_of(ink,ink+32,[&](uint8_t v){return v==*ink;})){
+                const int step=a.x<b.x?1:-1;
+                a.x-=step;d.x-=step;b.x+=step;c.x+=step;
+            }
+        }
         for(auto side:sides){
             if(index==side.index)continue;
             const auto& other=ready.moving[side.index];
@@ -293,9 +345,109 @@ void join_platforms() {
     }
 }
 
+// Big Drizzit's two fans are open where they meet the articulated neck.
+// Identify the paired cheek strips by their shared edges with the crest
+// and brow. Their projected vertices follow the actual pose, including
+// angles where the face list has been reordered by the depth sort.
+void close_collar(){
+    if(commands.size()>=4096)return;
+    auto same=[](Point a,Point b){return a.x==b.x && a.y==b.y;};
+    for(size_t i=0;i<commands.size();++i){
+        const auto& left=commands[i];
+        if(left.w!=8 || left.h!=48 || !(left.ctrl&worldTexture))continue;
+        const auto owner=anchors[i].key>>32;
+        if(owner<0x060def00 || owner>=0x060e4f00 || (owner&255))continue;
+        auto part=[&](size_t j,unsigned w,unsigned h){
+            const auto& q=commands[j];
+            return q.w==w && q.h==h && (q.ctrl&worldTexture) && (anchors[j].key>>32)==owner;
+        };
+        size_t other=commands.size(),upper=commands.size();
+        for(size_t j=0;j<commands.size();++j){
+            const auto& q=commands[j];
+            if(j!=i && part(j,8,48) && q.src==left.src)other=j;
+            if(part(j,32,48) && same(q.p[0],left.p[0]) && same(q.p[3],left.p[3]))upper=j;
+        }
+        if(upper==commands.size() || other==commands.size())continue;
+        const auto& right=commands[other];
+        size_t opposite=commands.size();
+        for(size_t j=0;j<commands.size();++j){
+            const auto& q=commands[j];
+            if(part(j,32,48) && q.src==commands[upper].src &&
+               same(q.p[1],right.p[0]) && same(q.p[2],right.p[3]))opposite=j;
+        }
+        if(opposite==commands.size())continue;
+        for(size_t j=0;j<commands.size();++j){
+            if(!part(j,16,24))continue;
+            Quad lining=commands[j];
+            if(!same(lining.p[3],commands[upper].p[1]) || !same(lining.p[2],commands[opposite].p[0]))continue;
+            // Use the brow's opaque scales as an inside surface. Only
+            // expose it from behind, beneath the existing face artwork.
+            const auto a=lining.p[3],b=lining.p[2],c=right.p[2],d=left.p[2];
+            auto cross=[](Point a,Point b,Point c){return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);};
+            if(cross(a,b,c)<=0 || cross(c,d,a)<=0)return;
+            lining.p[0]=a;lining.p[1]=b;lining.p[2]=c;lining.p[3]=d;
+            Anchor backing{};
+            backing.key=anchors[j].key|1;
+            backing.depth={anchors[j].depth[3],anchors[j].depth[2],anchors[other].depth[2],anchors[i].depth[2]};
+            size_t at=std::min({i,other,upper,opposite,j});
+            for(size_t k=0;k<at;++k)if((anchors[k].key>>32)==owner){at=k;break;}
+            commands.insert(commands.begin()+at,lining);
+            anchors.insert(anchors.begin()+at,backing);
+            return;
+        }
+    }
+}
+
+// A retractable ladder is a vertical sheet of cutouts. Its collision
+// box can be empty, including while the rungs are sliding down a wall.
+// Inspect the original 4-bit coverage, independent of palette and packs.
+const Box* ladder_panel(size_t i,const uint8_t* texture) {
+    const unsigned owner=uint32_t(anchors[i].key>>32);
+    const unsigned index=(owner-0x060def00u)>>8;
+    if(index>=96 || (owner&255) || ready.models[index].gate)return nullptr;
+    const Box& b=ready.models[index].bounds;
+    const int w=b.hi.x-b.lo.x,d=b.hi.z-b.lo.z;
+    if((w && d) || w+d<16 || w+d>128 || b.hi.y-b.lo.y<2*(w+d))return nullptr;
+    const auto& q=commands[i];
+    if(!q.w || q.src+q.w*q.h/2>524288)return nullptr;
+    // Multiple solid crossbars separated by open rows distinguish a
+    // ladder from a grille with vertical bars through the centre.
+    bool gap=true;
+    int bars=0;
+    for(unsigned y=0;y<q.h;++y){
+        const auto* row=texture+q.src+y*q.w/2;
+        if(!gap){
+            gap=std::all_of(row+q.w/8,row+3*q.w/8,[](uint8_t v){return v==0;});
+        }else if(std::all_of(row,row+q.w/2,[](uint8_t v){return (v&15) && (v>>4);})){
+            if(++bars==3)return &b;
+            gap=false;
+        }
+    }
+    return nullptr;
+}
+
+bool reverse_scenery(size_t j,const uint8_t* texture,const Position& feet,bool faceFirst) {
+    const unsigned owner=uint32_t(anchors[j].key>>32);
+    const unsigned idx=(owner-0x060e4f00u)/32;
+    if(idx<512)return ready.props[idx].bounds.reverse(feet,ready.eye,faceFirst);
+
+    const unsigned slot=(owner-0x060def00u)>>8;
+    if(slot>=96 || (owner&255))return false;
+    const auto& model=ready.models[slot];
+    const auto& body=ready.moving[slot];
+    if(model.gate || model.bounds.framedGate(body))
+        return model.bounds.gateReverse(feet,ready.eye,faceFirst);
+    // Platform furniture travels in the dynamic list. Its artwork can
+    // overhang the collision box, so both must agree on the correction.
+    if(model.bounds.compact())
+        return body.compact() && model.bounds.reverse(feet,ready.eye,faceFirst) &&
+               body.reverse(feet,ready.eye,faceFirst);
+    return ladder_panel(j,texture) && model.bounds.reverse(feet,ready.eye,faceFirst);
+}
+
 // Keep original ranks for the scenery, actors, effects and HUD. Mark only
 // conflicting pairs so the GPU resolves them at shared opaque pixels.
-void mark_overlaps() {
+void mark_overlaps(const uint8_t* texture) {
     const bool combat=(ready.location&255)!=0;
     if(!ready.exploring && !combat)return;
     unsigned bit=1;
@@ -315,11 +467,7 @@ void mark_overlaps() {
             if(combat) {
                 // Keep both combatants visible behind thin vertical posts.
                 if(j<i || !face.post(q))continue;
-            } else {
-                const unsigned model=uint32_t(anchors[j].key>>32);
-                const unsigned idx=(model-0x060e4f00u)/32;
-                if(idx>=512 || !ready.props[idx].bounds.reverse(feet,ready.eye,j<i))continue;
-            }
+            }else if(!reverse_scenery(j,texture,feet,j<i))continue;
             q.overlap|=bit;
             commands[i].overlap=bit;
         }
@@ -341,6 +489,19 @@ void insert(DrawOrder next,int x,int y) {
 }
 
 namespace world_view {
+static void moving_bounds(uint32_t object){
+    // Dynamic scenery stores its world bounds after the pose data.
+    const unsigned index=(object-0x060def00u)>>8;
+    if(index>=96 || (object&255))return;
+    pending.moving[index]={position(object+64),position(object+70)};
+    // Snapshot the geometry once per model, before the game changes pose.
+    auto& model=pending.models[index];
+    if(model.checked)return;
+    const unsigned type=ld8(object+9)&6;
+    if(type==4)model.load(object);
+    else if(type==2)model.load_gate(object);
+}
+
 // The compact shadow list can lose an entry when a character becomes
 // hidden. Associate each slot with its actor before P002 sorts it.
 void shadow(uint32_t slot,uint32_t actor) {
@@ -377,10 +538,7 @@ void queue(uint32_t cmd,uint32_t depth,uint32_t object,uint32_t face,uint32_t de
             a.backdrop=depth>=3071;
             if(depths)
                 for(int i=0;i<4;++i)a.depth[i]=ld16(depths+2*i);
-            // Dynamic scenery stores its world bounds after the pose data.
-            const unsigned index=(object-0x060def00u)>>8;
-            if(index<96 && !(object&255))
-                pending.moving[index]={position(object+64),position(object+70)};
+            moving_bounds(object);
         }
     }
 }
@@ -434,6 +592,7 @@ static void extra_face(gpu::Quad q,const int (&z)[4],uint32_t obj,uint32_t owner
     q.w=(((desc&0x3c0)+64)>>6)*8;
     q.h=((desc&63)+1)*2;
     q.limitX=q.right=351;q.limitY=q.bottom=239;
+    moving_bounds(owner);
     pending.sides.push_back({{depth,slot},q,{key(owner,obj),{}}});
     pending.sides.back().anchor.backdrop=depth>=3071;
     for(int i=0;i<4;++i)pending.sides.back().anchor.depth[i]=uint16_t(z[i]);
@@ -451,41 +610,69 @@ void outside(uint32_t addr,uint32_t obj,uint32_t depths,uint32_t owner) {
 
 // Project a model into the private draw list. This also works for a
 // neighbouring map whose records have no live SH-2 object slots yet.
-static void project_model(uint32_t owner,Position origin,uint32_t vertices,uint32_t axis,uint32_t face,bool second) {
+static void project_model(uint32_t owner,Position origin,uint32_t vertices,uint32_t axis,uint32_t face,
+                          bool second,bool direct=false,uint32_t clipped=0,uint32_t cmd=0) {
     if(pending.sides.size()>=1024)return;
     auto valid=[](uint32_t p,unsigned bytes){
         return p>=0x06000000 && p<=0x06100000-bytes;
     };
-    if(!valid(vertices,2) || !valid(axis,1) || !valid(face,2))return;
+    if(!valid(vertices,2) || !valid(face,2))return;
     if(second){
         vertices+=2+6*ld16(vertices);
         face+=ld16(face);
-        for(int i=0;i<3;++i){
+        if(!direct)for(int i=0;i<3;++i){
             if(!valid(axis,1))return;
             axis+=1+ld8(axis);
         }
     }
     if(!valid(vertices,2))return;
+    face+=2;
+    if(clipped){
+        if(!valid(clipped,8) || clipped<face || (clipped-face)%8 || (clipped-face)/8>=512)return;
+        face=clipped;
+    }
     const unsigned count=ld16(vertices);
     if(!count || count>256 || !valid(vertices,2+6*count))return;
-    int positions[3][64],matrix[3][3];
-    unsigned sizes[3];
+    // Moving models can store signed XYZ offsets in the live vertex
+    // buffer. Their +24 pointer is the rest pose, not an axis table.
+    int positions[3][64],matrix[3][3],delta[3];
+    unsigned sizes[3]{};
     for(int i=0;i<3;++i){
+        delta[i]=(i==0?origin.x:i==1?origin.y:origin.z)-int16_t(ld16(0x060de038+2*i));
+        for(int j=0;j<3;++j)matrix[i][j]=int32_t(ld32(0x060de014+12*i+4*j));
+        if(direct)continue;
         if(!valid(axis,1))return;
         sizes[i]=ld8(axis++);
         if(!sizes[i] || sizes[i]>64 || !valid(axis,sizes[i]))return;
-        const int d=(i==0?origin.x:i==1?origin.y:origin.z)-int16_t(ld16(0x060de038+2*i));
-        for(unsigned j=0;j<sizes[i];++j)positions[i][j]=d+4*int8_t(ld8(axis++));
-        for(int j=0;j<3;++j)matrix[i][j]=int32_t(ld32(0x060de014+12*i+4*j));
+        for(unsigned j=0;j<sizes[i];++j)positions[i][j]=4*int8_t(ld8(axis++));
+    }
+    // P002 tests the first XYZ entry before drawing a model. On the
+    // shaft curtains this point is deliberately suspended above all
+    // the panels by more than the width of the shaft. Recovering that
+    // rejected model puts an opaque wall in front of the moving lift.
+    // Respect the cutaway on both halves. Keep every original command,
+    // including the moving skirt below the platform.
+    if(!direct && owner>=0x060e4f00 && owner<0x060e8f00 && sizes[1]>=3){
+        auto span=[&](int axis){
+            const auto [lo,hi]=std::minmax_element(positions[axis],positions[axis]+sizes[axis]);
+            return *hi-*lo;
+        };
+        const auto [lo,hi]=std::minmax_element(positions[1]+1,positions[1]+sizes[1]);
+        const int gap=positions[1][0]-*hi;
+        if(gap>0 && std::min(gap,*hi-*lo)>std::max(span(0),span(2)))return;
     }
     struct Vertex { gpu::Point p; int z; };
     Vertex projected[256];
-    for(unsigned i=0;i<count;++i){
+    // A clipped corner rejects just this face. Project only its four
+    // vertices and leave the other faces to the original command list.
+    for(unsigned n=0;n<(clipped?4u:count);++n){
+        const unsigned i=clipped?ld8(face+2+n):n;
+        if(i>=count)return;
         int64_t v[3]{};
         for(int j=0;j<3;++j){
             const unsigned off=ld16(vertices+2+6*i+2*j);
-            if(off%12 || off/12>=sizes[j])return;
-            int64_t t=positions[j][off/12];
+            if(!direct && (off%12 || off/12>=sizes[j]))return;
+            const int64_t t=delta[j]+(direct ? int16_t(off) : positions[j][off/12]);
             v[0]+=t*matrix[j][0];
             v[1]+=t*matrix[j][1];
             v[2]+=(j==1?-t:t)*matrix[j][2];
@@ -500,8 +687,7 @@ static void project_model(uint32_t owner,Position origin,uint32_t vertices,uint3
         if(x>-1024 && x<1023 && y>-1024 && y<1023)projected[i]={{x,y},z};
     }
     // Each processor keeps its own next command pointer between models.
-    const unsigned slot=command_slot(ld32(second?0x060de050:0x060fe170));
-    face+=2;
+    const unsigned slot=command_slot(clipped?cmd:ld32(second?0x060de050:0x060fe170));
     for(unsigned n=0;n<512 && valid(face,8);++n,face+=8){
         const unsigned flags=ld8(face);
         if(flags==255)break;
@@ -519,18 +705,45 @@ static void project_model(uint32_t owner,Position origin,uint32_t vertices,uint3
         const int cross=(d.x-a.x)*(c.y-d.y)-(d.y-a.y)*(c.x-d.x);
         if(visible && ((flags&32) || ((cross<0)!=bool(flags&64))))
             extra_face(q,z,face,owner,slot);
-        if(flags&128)break;
+        if(clipped || (flags&128))break;
     }
 }
 
-void outside_model(uint32_t owner,bool second) {
+static void live_model(uint32_t owner,bool second,bool direct,uint32_t face,uint32_t cmd) {
     owner&=~0x20000000u;
-    if(owner<0x060e4f00 || owner>=0x060e8f00 || (owner&31))return;
-    project_model(owner,position(owner),ld32(owner+16),ld32(owner+24),ld32(owner+28),second);
+    const bool fixed=owner>=0x060e4f00 && owner<0x060e8f00 && !(owner&31);
+    const bool moving=owner>=0x060def00 && owner<0x060e4f00 && !(owner&255);
+    if(!moving && (!fixed || direct))return;
+    project_model(owner,position(owner),ld32(owner+16),ld32(owner+24),ld32(owner+28),second,direct,face,cmd);
+}
+
+void outside_model(uint32_t owner,bool second,bool direct) {
+    live_model(owner,second,direct,0,0);
+}
+
+void clipped_face(uint32_t cmd,uint32_t face,uint32_t owner,uint32_t table) {
+    // P002 uses the same sentinel for a corner outside its projection
+    // limits and a corner behind the camera. Recalculate depth and
+    // winding before admitting the face to the display-only list.
+    if(table!=0x060de700 && table!=0x060f6500)return;
+    const bool direct=owner>=0x060def00 && owner<0x060e4f00 && (ld8(owner+9)&2);
+    live_model(owner,table==0x060f6500,direct,face,cmd);
 }
 
 #include "gpu_crossing.inc"
 #include "gpu_lights.inc"
+
+// During fights and scripted views the camera tracks a separate target.
+// Project it with this list's view matrix so a hit flash, jump or missing
+// sprite can't shift the focus between fighters. Match the foot-level
+// depth used by the normal follow camera (target is 32 units above it).
+static uint16_t focus_depth(const Table& t){
+    if(t.exploring && t.focusDepth)return t.focusDepth;
+    const auto target=position(0x060FDD4C);
+    const int64_t x=target.x-t.eye[0],y=target.y-32-t.eye[1],z=target.z-t.eye[2];
+    const auto depth=(x*t.basis[2]-y*t.basis[5]+z*t.basis[8]+32768)/65536;
+    return depth>=16 && depth<3071 ? uint16_t(depth) : t.focusDepth;
+}
 
 void upload(uint32_t source) {
     if(source==0x060e9700 && pending.world){
@@ -551,6 +764,7 @@ void upload(uint32_t source) {
         ready.focal=ld16(0x060de010);
         for(unsigned i=0;i<9;++i)ready.basis[i]=int32_t(ld32(0x060de014+4*i));
         for(int i=0;i<3;++i)ready.eye[i]=int16_t(ld16(0x060DE038+2*i));
+        ready.focusDepth=focus_depth(ready);
         capture_lights(ready);
     }
     if(ready.exploring){
@@ -681,6 +895,7 @@ bool sample_motion(const Scene& from,const Scene& to,std::vector<Travel>& motion
 
 void start(int buffer,bool packed) {
     drawing=&buffers[buffer];
+    current={};
     commands.clear();
     anchors.clear();
     if(packed)drawing->world=false;
@@ -713,7 +928,6 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
         if(!recording)return;
         drawing->basis=ready.basis;
         drawing->focal=ready.focal;
-        drawing->outdoors=ready.outdoors;
         drawing->lights=ready.lights;
         if(ready.crossing){
             drawing->shift=ready.shift;
@@ -730,6 +944,7 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
             anchors.resize(write);
         }
         if(world_view::fixDepth){
+            close_collar();
             if(ready.exploring){
                 for(size_t i=0;i<commands.size();++i){
                     auto& q=commands[i];
@@ -737,18 +952,22 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
                     if((q.ctrl&worldTexture) && !anchors[i].backdrop && *std::min_element(z.begin(),z.end())>0 &&
                        *std::max_element(z.begin(),z.end())<3072){
                         q.lightFacing=light_facing(q,z,ready.focal);
-                        for(int j=0;j<4;++j)q.inverse[j]=1.f/z[j];
+                        // Rungs lie flush against the pillar. Break the four-unit
+                        // depth tie only at opaque texels. Keep the original
+                        // corners and depths for projection and motion.
+                        const int bias=ladder_panel(i,tex)?8:0;
+                        for(int j=0;j<4;++j)q.inverse[j]=1.f/std::max(1,z[j]-bias);
                     }
                 }
                 join_terrain(tex);
-                join_platforms();
+                join_platforms(tex);
             }
-            mark_overlaps();
+            mark_overlaps(tex);
         }
         drawing->commands.swap(commands);
         drawing->anchors.swap(anchors);
         drawing->location=ready.location;
-        drawing->focusDepth=ready.exploring?ready.focusDepth:0;
+        drawing->focusDepth=ready.focusDepth;
         drawing->water=ready.water;
         drawing->eye=ready.eye;
         drawing->origin=ready.origin;
@@ -765,6 +984,67 @@ void finish(const uint8_t* tex,const uint16_t* pixels,int x,int y) {
     }
     recording=false;
 }
+bool finish_held(int buffer,const uint8_t* texture,const uint16_t* pixels,uint64_t field,
+                 const std::vector<unsigned>& addresses,bool identical){
+    if(!ld8(0x060fdcef) || commands.empty() || commands.size()!=addresses.size())return false;
+    // A saved command has no owner or depth. Reproject the two halves
+    // of the live model lists, stopping at their respective end markers.
+    for(uint32_t o=0x060e4f00;o<0x060e8f00 && ld16(o+8)!=0xffff;o+=32)
+        for(bool second:{false,true})world_view::outside_model(o,second,false);
+    for(uint32_t o=0x060def00;o<0x060e4f00 && ld16(o+8)!=0xffff;o+=256){
+        const auto type=ld8(o+9);
+        if(!(type&6) || (type&8) || !(ld16(o+10)&16))continue;
+        for(bool second:{false,true})world_view::outside_model(o,second,type&2);
+    }
+    // Reuse the saved order and exact draw modes in the original view.
+    // Only fully clipped faces can be added for the wider camera.
+    unsigned matched=0;
+    auto recovered=[&](const Face& f){
+        const auto& q=f.quad;
+        for(size_t i=0;i<commands.size();++i){
+            const auto& c=commands[i];
+            const auto slot=addresses[i]/32;
+            if(c.src!=q.src || (c.ctrl&15)!=2 || pending.depth[slot])continue;
+            if(!std::equal(q.p,q.p+4,c.p,[](Point a,Point b){
+                return a.x+176==b.x && a.y+120==b.y;
+            }))continue;
+            pending.anchors[slot]=f.anchor;
+            pending.depth[slot]=uint16_t(f.order.depth);
+            ++matched;
+            return true;
+        }
+        return !std::all_of(q.p,q.p+4,[](Point p){return p.x<=-176;}) &&
+               !std::all_of(q.p,q.p+4,[](Point p){return p.x>=176;}) &&
+               !std::all_of(q.p,q.p+4,[](Point p){return p.y<=-120;}) &&
+               !std::all_of(q.p,q.p+4,[](Point p){return p.y>=120;});
+    };
+    auto& sides=pending.sides;
+    const bool full=sides.size()>=1024;
+    sides.erase(std::remove_if(sides.begin(),sides.end(),recovered),sides.end());
+    if(full || !matched || matched!=std::count_if(commands.begin(),commands.end(),
+            [](const Quad& q){return (q.ctrl&15)==2;})){
+        pending=Table{};
+        return false;
+    }
+    std::vector<Quad> saved;
+    saved.swap(commands);
+    pending.world=true;
+    world_view::upload(0x060e9700);
+    ready.period=0;
+    start(buffer,false);
+    for(size_t i=0;i<saved.size();++i){
+        order(addresses[i],176,120);
+        saved[i].ctrl|=projected;
+        append(saved[i]);
+    }
+    finish(texture,pixels,176,120);
+    select(buffer,pixels,field);
+    // Dialogue keeps flipping the two buffers without submitting a draw.
+    if(identical && shown->world)buffers[buffer^1]=*shown;
+    drawing=nullptr;
+    ready=Table{};
+    return shown && shown->world;
+}
 void select(int buffer,const uint16_t* pixels,uint64_t field){
     selectedAt=field;
     selectedSerial=serial;
@@ -780,14 +1060,20 @@ void select(int buffer,const uint16_t* pixels,uint64_t field){
 bool prepare(bool normal,uint64_t field){
     layers.side=captureMargin;
     layers.next=nullptr;
+    layers.eighths=0;
     layers.motion.clear();
     layers.scene=normal && world_view::enabled && shown && shown->world?shown:nullptr;
     // VBlank-out selects the front buffer before beginning the next draw.
-    // Only use the second refresh of a two-field update. The next geometry
-    // is already finished, so this never waits for or advances the game.
-    if(layers.scene && field==selectedAt+2 && drawing && shown!=drawing &&
+    // P002 normally flips every two fields. Map changes can take three
+    // or four. Close half the remaining distance on each extra refresh,
+    // never going past the finished back buffer or delaying a real flip.
+    if(layers.scene && field>=selectedAt+2 && drawing && shown!=drawing &&
        drawing->world && serial==selectedSerial+1 && drawing->serial==shown->serial+1){
-        if(sample_motion(*shown,*drawing,layers.motion))layers.next=drawing;
+        if(sample_motion(*shown,*drawing,layers.motion)){
+            layers.next=drawing;
+            const auto age=field-selectedAt;
+            layers.eighths=age==2 ? 4 : age==3 ? 6 : 7;
+        }
     }
     return layers.scene!=nullptr;
 }
@@ -796,6 +1082,7 @@ void reset(){
     world_view::crossing::bank={};
     shadowActors.fill(0);
     layers.scene=layers.next=nullptr;shown=drawing=nullptr;
+    layers.eighths=0;
     layers.motion.clear();
     for(auto& f:buffers)f.world=false;
 }

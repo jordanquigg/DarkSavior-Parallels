@@ -9,19 +9,13 @@ import subprocess
 import sys
 import tempfile
 import traceback
-from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-from setup_tools import SATURN_COMMIT, SDL_HASH, SDL_URL, sdl
+from setup_tools import SATURN_COMMIT, sdl
+from bundle_tools import BUNDLED, CC_HASH
 
 HERE = Path(__file__).resolve().parent
-KIT_URL = f"https://codeload.github.com/vs-sr-dev/saturnkit/zip/{SATURN_COMMIT}"
-KIT_HASH = "4d4d79e481305915b2d7b9ba45c95fcdcf868128ae47f6eea54cb0e93a56e55d"
-CC_URL = ("https://github.com/brechtsanders/winlibs_mingw/releases/download/"
-          "16.2.0posix-23.1.3-14.0.0-ucrt-r3/"
-          "winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r3.zip")
-CC_HASH = "3c69305081e4a647144339a936244fcf7d3d9e558319e1ad7be2cd2886d4b6a1"
-CC = Path("gcc-" + CC_HASH[:10])
+CC = Path("llvm-" + CC_HASH[:10])
 STAGE = Path("build/validated")
 STAMP = "parallels.json"
 PROGRAMS = ("DarkSavior.exe", "SDL3.dll")
@@ -38,29 +32,11 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def obtain(name, url, expected, path, start, span, limit):
-    if path.is_file() and digest(path) == expected:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    report(start, "Downloading " + name)
-    try:
-        with tempfile.TemporaryDirectory(dir=path.parent) as temp:
-            part = Path(temp) / "download"
-            size = 0
-            with urlopen(Request(url, headers={"User-Agent": "DarkSavior-Parallels"}), timeout=90) as src, \
-                    part.open("wb") as dest:
-                while block := src.read(1024 * 1024):
-                    size += len(block)
-                    if size > limit:
-                        raise ValueError("Unexpected download size")
-                    dest.write(block)
-                    if span:
-                        report(start + span * size / limit, f"Downloading {name}   {size // 1000000} MB")
-            if digest(part) != expected:
-                raise RuntimeError(f"The {name} download failed its integrity check. Please retry.")
-            part.replace(path)
-    except (OSError, ValueError) as err:
-        raise RuntimeError(f"Could not download {name}. Check your connection, free space and write access.") from err
+def bundled(tools, name):
+    archive = tools / name
+    if not archive.is_file() or digest(archive) != BUNDLED[name]:
+        raise RuntimeError(f"Missing or damaged {name}. Extract the complete Windows ZIP again.")
+    return archive
 
 
 def unpack(archive, root, prefix="", status=None):
@@ -149,10 +125,9 @@ def install(pc, image, revision):
             raise
 
 
-def prepare(image, pc, revision):
-    report(0.045, "Checking the US disc and tracks")
-    kit = Path("deps/saturnkit.zip")
-    obtain("Saturn tools", KIT_URL, KIT_HASH, kit, .045, 0, 2_000_000)
+def prepare(image, pc, revision, tools):
+    report(.01, "Checking the US disc and tracks")
+    kit = bundled(tools, "saturnkit.zip")
     unpack(kit, Path("saturnkit"), "saturnkit-" + SATURN_COMMIT + "/")
     try:
         tracks = read_image(image)
@@ -171,16 +146,17 @@ def prepare(image, pc, revision):
     report(.06, "Disc verified with CD audio" if tracks == 2 else "Disc verified without CD audio")
     if shutil.disk_usage(".").free < (550_000_000 if (CC / "complete").exists() else 2_000_000_000):
         raise RuntimeError("Free 2 GB on the build drive, then try again.")
-    obtain("SDL", SDL_URL, SDL_HASH, Path("deps/SDL3.zip"), .06, .01, 8_000_000)
+    report(.07, "Checking the graphics and audio library")
+    Path("deps").mkdir(exist_ok=True)
+    shutil.copyfile(bundled(tools, "SDL3.zip"), "deps/SDL3.zip")
     sdl()
-    compiler = CC / "mingw64/bin"
+    compiler = CC / "bin"
     marker = CC / "complete"
     if not (marker.is_file() and marker.read_text() == CC_HASH and (compiler / "g++.exe").is_file()):
         marker.unlink(missing_ok=True)
-        archive = Path("deps/winlibs.zip")
-        obtain("WinLibs", CC_URL, CC_HASH, archive, .08, .21, 280_000_000)
-        report(.29, "Unpacking the compiler")
-        unpack(archive, CC, status=lambda f: report(.29 + f * .11, "Unpacking the compiler"))
+        report(.08, "Checking the included compiler")
+        archive = bundled(tools, "compiler.zip")
+        unpack(archive, CC, status=lambda f: report(.10 + f * .29, "Unpacking the compiler"))
         marker.write_text(CC_HASH)
     system = Path(os.environ["SystemRoot"])
     os.environ["PATH"] = os.pathsep.join(map(str, [compiler.resolve(), system / "System32", system]))
@@ -189,7 +165,8 @@ def prepare(image, pc, revision):
         os.environ.pop(key, None)
     import compile_pc
     from build_port import build_player
-    compile_pc.COMPILER_FLAGS = [f"-B{CC.as_posix()}/mingw64/x86_64-w64-mingw32/lib/"]
+    compile_pc.COMPILER_FLAGS = ["-stdlib=libc++", "-rtlib=compiler-rt", "-unwindlib=libunwind",
+                                 "-fuse-ld=lld", "-Qunused-arguments"]
     report(.40, "Translating the Saturn programs")
     build_player(image, min(6, os.cpu_count() or 2), STAGE, report)
     report(.94, "Testing the opening and save system")
@@ -203,7 +180,7 @@ def prepare(image, pc, revision):
 
 
 def main():
-    if len(sys.argv) != 4 or HERE.name != "src" or HERE.parent.name != ".parallels":
+    if len(sys.argv) != 5 or HERE.name != "src" or HERE.parent.name != ".parallels":
         raise SystemExit("Launch Parallels.exe to set up the game.")
     image = Path(sys.argv[1]).absolute()
     os.chdir(HERE)
@@ -217,7 +194,7 @@ def main():
         os.dup2(log.fileno(), 1)
         os.dup2(log.fileno(), 2)
         try:
-            return prepare(image, pc, sys.argv[2])
+            return prepare(image, pc, sys.argv[2], Path(sys.argv[4]))
         except Exception as exc:
             traceback.print_exc()
             if isinstance(exc, PermissionError):

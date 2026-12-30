@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,7 +24,7 @@ internal sealed class Builder {
     static readonly string Cache = Path.Combine(Home, String.IsNullOrWhiteSpace(Data) ? ".parallels" : @"cache\.parallels");
     static readonly string Source = Path.Combine(Cache, "src");
     static readonly string Python = Path.Combine(Cache, "python312");
-    const string PyUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip";
+    static readonly string Tools = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tools");
     const string PyHash = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3";
     internal static readonly string Log = Path.Combine(Cache, "build.log");
     internal static bool HasPlayer {
@@ -65,30 +64,9 @@ internal sealed class Builder {
     }
 
     void Bootstrap() {
-        string archive = Path.Combine(Cache, "python312.zip");
-        if (!Verified(archive)) {
-            report(.01,"Getting the portable Python runtime");
-            string part = archive + ".part";
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            var request = (HttpWebRequest)WebRequest.Create(PyUrl);
-            request.UserAgent = "DarkSavior-Parallels";
-            request.Timeout = request.ReadWriteTimeout = 60000;
-            using (var response = request.GetResponse())
-            using (var stream = response.GetResponseStream())
-            using (var output = File.Create(part)) {
-                byte[] buf = new byte[65536];
-                int read;
-                while ((read = stream.Read(buf,0,buf.Length)) != 0) {
-                    if (cancel) throw new OperationCanceledException();
-                    output.Write(buf,0,read);
-                    if (output.Length > 12000000) throw new InvalidDataException("Unexpected Python package size.");
-                }
-            }
-            if (!Verified(part))
-                throw new InvalidDataException("The Python download failed its integrity check. Please retry.");
-            if (File.Exists(archive)) File.Replace(part,archive,null);
-            else File.Move(part,archive);
-        }
+        string archive = Path.Combine(Tools, "python312.zip");
+        if (!Verified(archive))
+            throw new InvalidDataException("The Python package is missing or damaged. Extract the complete Windows ZIP again.");
         using (var stream = File.OpenRead(archive)) Extract(stream,Python);
         File.WriteAllText(Path.Combine(Python,"python312._pth"),"python312.zip\r\n.\r\n..\\src\r\n", Encoding.ASCII);
     }
@@ -149,7 +127,7 @@ internal sealed class Builder {
                 if (File.Exists(stop)) File.Delete(stop);
                 using (var worker = new Process()) {
                     var info = new ProcessStartInfo(Path.Combine(Python,"python.exe"),
-                        "-X utf8 -B -u portable.py " + Quote(Path.GetFullPath(image)) + " " + revision + " " + Quote(PC));
+                        "-X utf8 -B -u portable.py " + Quote(Path.GetFullPath(image)) + " " + revision + " " + Quote(PC) + " " + Quote(Tools));
                     info.WorkingDirectory = Source;
                     info.CreateNoWindow = true;
                     info.UseShellExecute = false;
@@ -186,8 +164,6 @@ internal sealed class Builder {
             }
         } catch (OperationCanceledException) {
             return Fail("Build cancelled. Your saved games are unchanged.",3);
-        } catch (WebException) {
-            return Fail("Could not reach python.org. Check your connection and retry.",1);
         } catch (UnauthorizedAccessException) {
             return Fail("Extract the ZIP to a folder you can write to, then try again.",1);
         } catch (PathTooLongException) {
@@ -221,7 +197,7 @@ internal sealed class Builder {
                     }
                 }
                 var builder = new Builder((progress,line) =>
-                    Console.WriteLine("progress {0} {1}",progress.ToString("0.0000",CultureInfo.InvariantCulture),line));
+                    Console.WriteLine("progress {0} {1}",progress.ToString("0.####",CultureInfo.InvariantCulture),line));
                 int result = builder.Prepare(args[2]);
                 if (result != 0) Console.WriteLine(builder.Error);
                 return result;

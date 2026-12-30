@@ -396,6 +396,12 @@ struct Canvas {
             L"Restore this preset for the selected device only.";
         if(p.row>p.size())return L"Save settings and return to the game.";
         if(p.slider())return items[Deadzone].hint;
+        const int command=p.row-p.bindingRow;
+        const bool modern=opt.layout(p.device)==ModernLayout;
+        if(command==(modern?bindings::West:bindings::South))
+            return L"Hold to charge. When full, tap again during Capture Chance.";
+        if(command==bindings::East || (modern && command==bindings::South))
+            return L"In combat, tap to jump once. Hold to keep jumping.";
         return p.gamepad ? L"Left / Right selects a slot. A assigns. X clears. B resumes." :
             L"Left / Right selects a slot. Enter assigns. Del or right-click clears.";
     }

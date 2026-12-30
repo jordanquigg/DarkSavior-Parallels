@@ -7,8 +7,8 @@
     {
       "id": "game",
       "role": "game",
-      "label": "Dark Savior (USA) for Sega Saturn, MK-81304 V1.000",
-      "help": "Choose the CUE with both BIN tracks beside it. A data ISO or BIN omits CD audio. Keep your files in place after setup.",
+      "label": "Dark Savior (USA) for Sega Saturn — select the .cue with both .bin tracks beside it",
+      "help": "Use MK-81304 V1.000. An original data ISO or first BIN also works without CD audio. Keep the disc files in place after setup.",
       "formats": [{ "type": "file", "extensions": ["cue", "iso", "bin"] }],
       "check": { "iso9660": "0BOOT.BIN" }
     }
@@ -16,7 +16,7 @@
   "prepare": {
     "program": ["Parallels.exe"],
     "args": ["--prepare", "--game", "{input:game}"],
-    "label": "Check the US disc and build the Windows player locally",
+    "label": "Verify the US disc and build the player offline. Allow several minutes on first use.",
     "done": ["{data}/PC/parallels.json", "{data}/PC/DarkSavior.exe", "{data}/PC/SDL3.dll"]
   },
   "start": {
@@ -69,7 +69,7 @@
     },
     {
       "id": "resolution", "group": "Video", "label": "Internal resolution",
-      "help": "Widescreen, HD-2D and texture packs use Direct3D 11 at GPU 1× or higher.",
+      "help": "Widescreen, 60 FPS motion, transparency, camera distance and HD-2D enable GPU 1× or higher.",
       "defaults": { "Video/internal_resolution": "0" },
       "choices": [
         { "label": "Software 1×", "set": { "Video/internal_resolution": "0" } },
@@ -77,6 +77,23 @@
         { "label": "GPU 2×", "set": { "Video/internal_resolution": "2" } },
         { "label": "GPU 3×", "set": { "Video/internal_resolution": "3" } },
         { "label": "GPU 4×", "set": { "Video/internal_resolution": "4" } }
+      ]
+    },
+    {
+      "id": "motion", "group": "Video", "label": "3D motion",
+      "help": "Smooth compatible 3D scenes without speeding up gameplay. Original movies and sprite animations keep their timing.",
+      "defaults": { "Video/motion_rate": "0" },
+      "choices": [
+        { "label": "Original", "set": { "Video/motion_rate": "0" } },
+        { "label": "60 FPS", "set": { "Video/motion_rate": "1" } }
+      ]
+    },
+    {
+      "id": "transparency", "group": "Video", "label": "True transparency",
+      "defaults": { "Video/true_transparency": "0" },
+      "choices": [
+        { "label": "Original mesh", "set": { "Video/true_transparency": "0" } },
+        { "label": "Blended", "set": { "Video/true_transparency": "1" } }
       ]
     },
     {
@@ -88,6 +105,26 @@
         { "label": "Light", "set": { "Video/hd2d": "1" } },
         { "label": "Full", "set": { "Video/hd2d": "2" } },
         { "label": "Custom", "set": { "Video/hd2d": "3" } }
+      ]
+    },
+    {
+      "id": "dialogue", "group": "Video", "label": "Dialogue font",
+      "defaults": { "Video/hd_dialogue": "0" },
+      "choices": [
+        { "label": "Original", "set": { "Video/hd_dialogue": "0" } },
+        { "label": "HD", "set": { "Video/hd_dialogue": "1" } }
+      ]
+    },
+    {
+      "id": "distance", "group": "Game", "label": "Camera distance",
+      "help": "Pull the camera back while exploring. Battles keep the original framing.",
+      "defaults": { "Video/camera_distance": "0" },
+      "choices": [
+        { "label": "Original", "set": { "Video/camera_distance": "0" } },
+        { "label": "+10%", "set": { "Video/camera_distance": "1" } },
+        { "label": "+15%", "set": { "Video/camera_distance": "2" } },
+        { "label": "+20%", "set": { "Video/camera_distance": "3" } },
+        { "label": "+25%", "set": { "Video/camera_distance": "4" } }
       ]
     },
     {
@@ -108,6 +145,14 @@
       ]
     },
     {
+      "id": "startup", "group": "Game", "label": "Title and file menus",
+      "defaults": { "Game/startup_style": "1" },
+      "choices": [
+        { "label": "Original", "set": { "Game/startup_style": "0" } },
+        { "label": "Parallels", "set": { "Game/startup_style": "1" } }
+      ]
+    },
+    {
       "id": "pause_on_load", "group": "Save / Load", "label": "Pause after loading",
       "help": "Wait for A, Space, Enter or a click after loading a save state.",
       "defaults": { "Saves/pause_on_load": "0" },
@@ -120,10 +165,16 @@
       "id": "volume", "group": "Audio", "label": "Master volume",
       "defaults": { "Audio/volume": "100" },
       "slider": { "key": "Audio/volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" }
+    },
+    {
+      "id": "cd_audio", "group": "Audio", "label": "CD audio volume",
+      "help": "Controls the second track when playing from a .cue sheet.",
+      "defaults": { "Audio/cd_volume": "100" },
+      "slider": { "key": "Audio/cd_volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" }
     }
   ],
   "system": {
     "minimum": { "os": "Windows 10 or 11 x64 with .NET Framework 4.8", "storage": "2 GB free in addition to the disc image" },
-    "notes": "First setup downloads about 293 MB of portable tools. The enhanced renderer needs Direct3D 11 feature level 11."
+    "notes": "The Windows ZIP includes the build tools. First setup takes several minutes offline. Enhanced graphics require Direct3D 11 feature level 11.0."
   }
 }

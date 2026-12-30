@@ -152,9 +152,10 @@ def check_lights(cue, maps, rooms):
         raise ValueError("Check the renderer's visible light capacity")
     print(f"{sum(n>0 for n in counts)} map entries with {sum(counts)} static lights, "
           f"{max(counts)} maximum in one entry",flush=True)
+    return banks
 
 
-def capture_batch(root, exe, state, group, attempt=0):
+def capture_batch(root, exe, state, group, attempt=0, depth=False):
     directory = root/f"area-{group[0]['bank']:02x}-{group[0]['room']:03x}"
     directory.mkdir(exist_ok=True)
     items=[]
@@ -176,19 +177,22 @@ def capture_batch(root, exe, state, group, attempt=0):
         with (directory/"loader.log").open("wb") as log:
             try:
                 env=dict(os.environ,DS_TEST_WINDOW='1',DS_TEST_ROUTE='1',DS_TEST_ATLAS='1',SDL_AUDIO_DRIVER='dummy')
+                if depth:
+                    env["DS_TEST_DEPTH_SCAN"]="1"
                 if attempt:
                     env["DS_TEST_ATLAS_HOLD"]="1"
                 code=subprocess.run(args,env=env,timeout=30+15*len(items),
                                     creationflags=subprocess.CREATE_NO_WINDOW,stdout=log,stderr=log).returncode
             except subprocess.TimeoutExpired:
                 code=-1
-        for pattern in ("map-*.png","visits.csv","route.csv"):
+        for pattern in ("map-*.png","layers-*.csv","visits.csv","route.csv"):
             for file in out.glob(pattern):
                 shutil.copyfile(file,directory/file.name)
         (directory/"result.txt").write_text(str(code))
+    return directory
 
 
-def survey(root,exe,state,rooms,workers=2,attempt=0):
+def survey(root,exe,state,rooms,workers=2,attempt=0,depth=False):
     root.mkdir(exist_ok=True)
     groups=defaultdict(list)
     for row in rooms:
@@ -197,11 +201,29 @@ def survey(root,exe,state,rooms,workers=2,attempt=0):
     # different story route is useful for rendering, never story evidence.
     batches=[v[i:i+10] for v in groups.values() for i in range(0,len(v),10)]
     def run(batch):
-        capture_batch(root,exe,state,batch,attempt)
+        capture_batch(root,exe,state,batch,attempt,depth)
     with ThreadPoolExecutor(workers) as pool:
         for n,_ in enumerate(pool.map(run,batches),1):
             if n%10==0 or n==len(batches):
                 print(f"Inspected {n}/{len(batches)} room batches",flush=True)
+
+
+def check_panels(root, exe, state, rooms):
+    from verify_depth import check_grilles, check_frames
+    # Preserve the bank's entry sequence. Jumping between two versions of
+    # the same room directly can leave the second floor at a different height.
+    batch = [rooms[i] for i in (82, 92, 96, 97, 130, 247, 248)]
+    batch.extend(dict(rooms[i], anchors=[[1056, 496, 1152]]) for i in (249, 250))
+    batch.append(rooms[251])
+    batch.extend(dict(rooms[i], anchors=[[1056, 496, 1168]]) for i in (248, 251))
+    directory = root / "grilles"
+    directory.mkdir(exist_ok=True)
+    check_grilles(capture_batch(directory, exe, state, batch))
+    # Approach the two framed doors from the outside, including a control
+    # where the character is clear of the lock and a platform passes in front.
+    frames = [dict(rooms[i], anchors=[[x, y, z]]) for z in (112, 128, 144)
+              for i, x, y in ((725, 480, 0), (726, 192, 96))]
+    check_frames(capture_batch(directory, exe, state, frames, depth=True))
 
 
 def test_scene(root,exe,source,name,fields,keys="",route=(),options="",scale=4,trace=True,aspect=5,
@@ -242,7 +264,7 @@ def check_effects(root,exe,state,workers):
     samples=[
         (780,352,80,832,128), (303,1504,152,688,128), (805,1584,712,864,128),
         (389,1320,224,1328,128), (673,1608,512,304,256), (214,1184,832,256,256),
-        (672,1560,512,1120,0), (307,1344,544,1040,0),
+        (672,1560,512,1120,0), (307,1344,544,1040,40),
     ]
     fields=(69725,69734,69750,69767,69768,69793)
     def motion(job):
@@ -263,7 +285,7 @@ def check_effects(root,exe,state,workers):
         original=run(0,1)
         smooth=run(1,1)
         modes=[original,smooth]
-        if room in (780,389,673):
+        if room in (780,389,673,307):
             off=run(1,0)
             modes.append(off)
             require(any((off/f"gpu-{n}.png").read_bytes()!=(smooth/f"gpu-{n}.png").read_bytes()
@@ -545,6 +567,7 @@ def main():
     parser.add_argument("--walks",action="store_true",help="Test seamless exits from --state instead of capturing the atlas.")
     parser.add_argument("--walk-motion",action="store_true",help="Repeat the crossings at 4x with 60 FPS motion.")
     parser.add_argument("--effects",action="store_true",help="Check camera motion, backgrounds and mesh from --state.")
+    parser.add_argument("--depth",action="store_true",help="Check flush surfaces. Add --state for a depth atlas and gate tests.")
     parser.add_argument("--walk-aspect",choices=("16:9","21:9","32:9"),default="16:9")
     parser.add_argument("--workers",type=int,choices=range(1,5),default=2)
     parser.add_argument("--cue",type=Path)
@@ -553,6 +576,8 @@ def main():
         args.walks=True
     if (args.walks or args.effects) and not args.state:
         parser.error("--walks and --effects require --state")
+    if args.depth and (args.walks or args.effects):
+        parser.error("--depth uses the atlas. Run --walks and --effects separately.")
     base=Path(__file__).resolve().parent
     os.chdir(base)
     root=Path(tempfile.mkdtemp(prefix="maps-",dir="build")).resolve()
@@ -560,7 +585,13 @@ def main():
     cue=args.cue or Path(Path("PC/disc.txt").read_text().strip())
     maps=Maps(cue)
     data=maps.audit()
-    check_lights(cue,maps,data['rooms'])
+    banks=check_lights(cue,maps,data['rooms'])
+    if args.depth:
+        import verify_depth
+        verify_depth.static_overlaps(maps,banks,data["rooms"])
+        pairs=[room["flushPairs"] for room in data["rooms"]]
+        print(f"{sum(pairs)} possible flush overlaps in {sum(n>0 for n in pairs)} entries",flush=True)
+    del banks
     (root/"audit.json").write_text(json.dumps(data,indent=1))
     errors=sum(len(row["errors"]) for row in data["rooms"])
     print(f"{len(data['rooms'])} room records, {data['exits']} exits, {len(data['links'])} linked crossings, "
@@ -579,13 +610,16 @@ def main():
             sweep(root,exe,args.state,maps,args.workers,{"16:9":5,"21:9":6,"32:9":7}[args.walk_aspect],
                   args.walk_motion)
         elif args.state and not args.effects:
-            survey(root,exe,args.state,data['rooms'],args.workers)
+            survey(root,exe,args.state,data['rooms'],args.workers,depth=args.depth)
             views=gallery(root,data,[root])
             retry=[r for r in data['rooms'] if r['placements']>1
                    and not views.get(r['room'],{}).get('visible')]
             if retry:
-                survey(root/"retry",exe,args.state,retry,args.workers,attempt=3)
+                survey(root/"retry",exe,args.state,retry,args.workers,attempt=3,depth=args.depth)
                 gallery(root,data,[root,root/"retry"])
+            if args.depth:
+                verify_depth.analyze(root)
+                check_panels(root,exe,args.state,data["rooms"])
     if errors:
         raise SystemExit("Inspect the failing models in audit.json")
 

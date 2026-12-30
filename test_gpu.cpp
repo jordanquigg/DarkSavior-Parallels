@@ -10,6 +10,7 @@
 #include "stair_camera.h"
 #include "gpu_scene.h"
 #include <fstream>
+#include <map>
 #include <memory>
 static bool SDLCALL inspect(SDL_Renderer*);
 #define SDL_RenderPresent inspect
@@ -210,6 +211,44 @@ static void animated_material(SDL_Renderer* r){
     capture(r,"animated-restored-");
 }
 
+// Keep the draw order and original cutout coverage alongside a room view.
+// The atlas can then test overlapping faces offline without replaying it.
+static void depth_sample(const gpu::Scene& s,uint64_t field){
+    std::ofstream out(g_cfg.out+"/layers-"+std::to_string(field)+".csv");
+    out<<(s.location>>16)<<','<<s.exploring<<','<<s.focal;
+    for(int v:s.eye)out<<','<<v;
+    for(int v:s.basis)out<<','<<v;
+    out<<'\n';
+    std::map<unsigned,unsigned> written;
+    for(size_t i=0;i<s.commands.size();++i){
+        const auto& q=s.commands[i];
+        const auto& a=s.anchors[i];
+        if(!a.actor && !(q.ctrl&gpu::worldTexture))continue;
+        if(!q.w || !q.h || q.src+q.w*q.h/2>s.texture.size())continue;
+        const auto owner=uint32_t(a.key>>32);
+        out<<i<<','<<owner<<','<<uint32_t(a.key)<<','<<q.ctrl<<','<<q.overlap<<','<<a.actor
+           <<','<<q.src<<','<<q.w<<','<<q.h<<','<<q.mode<<','<<bool(q.inverse[0]);
+        for(int j=0;j<4;++j)out<<','<<q.p[j].x<<','<<q.p[j].y<<','<<a.depth[j];
+        out<<',';
+        // The same source can be read as scenery or as an end-coded
+        // character, and several faces can use different sized slices.
+        const unsigned maskKey=q.w*q.h*2+unsigned(a.actor);
+        if(written[q.src]!=maskKey){
+            written[q.src]=maskKey;
+            const auto* p=s.texture.data()+q.src;
+            for(unsigned t=0;t<q.w*q.h/2;t+=2){
+                unsigned bits=0;
+                for(unsigned k=0;k<4;++k){
+                    const int code=(p[t+k/2]>>(k&1?0:4))&15;
+                    if(code && (!a.actor || code!=15))bits|=1<<k;
+                }
+                out<<"0123456789abcdef"[bits];
+            }
+        }
+        out<<'\n';
+    }
+}
+
 // A route file is consumed only by this private test executable. Ask the
 // game's own loader to enter a room on a copy of the test checkpoint.
 // Keep these visits separate from natural walk-through evidence.
@@ -241,7 +280,7 @@ static void test_route(SDL_Renderer* renderer,uint64_t field){
               <<','<<int(ld8(0x60def81))<<','<<int(ld8(0x60def83))<<','<<word(0x60fdd4e)
               <<','<<word(0x60fdd48)<<','<<word(0x60de03a)<<','<<int(stair_camera::pending)
               <<','<<int(stair_camera::height)<<','<<(s?s->eye[1]:0)<<','<<(s?s->serial:0)
-              <<','<<plane.side<<','<<plane.pose.u[3]<<','<<plane.pose.v[3]
+              <<','<<plane.activeSide()<<','<<plane.pose.u[3]<<','<<plane.pose.v[3]
               <<','<<plane.pose.centre<<','<<plane.pose.slope<<','<<(s?s->neighbour:-1)
               <<','<<(s?s->correction:0)<<','<<int(s?s->water:gpu::Water::Local)<<','<<(s?s->origin[0]:0)
               <<','<<(s?s->origin[1]:0)<<','<<(s?s->origin[2]:0)<<','<<(s?s->eye[0]:0)
@@ -258,6 +297,7 @@ static void test_route(SDL_Renderer* renderer,uint64_t field){
             unsigned actors=0,faces=0,effects=0,joins=0,overlaps=0;
             if(loaded){
                 capture(renderer,"map-");
+                if(SDL_getenv("DS_TEST_DEPTH_SCAN"))depth_sample(*s,field);
                 for(size_t i=0;i<s->commands.size();++i){
                     const auto& q=s->commands[i];
                     actors+=s->anchors[i].actor;
@@ -342,6 +382,7 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
         const auto& q=scene.commands.front();
         dump<<n<<','<<scene.serial<<','<<faces<<','<<sides<<','<<rects<<','<<q.ctrl<<','<<q.mode<<','<<q.p[0].x<<','<<q.p[0].y<<','<<q.p[2].x<<','<<q.p[2].y<<','<<scene.exploring<<'\n'<<std::flush;
         if((","+g_cfg.shots+",").find(","+std::to_string(n)+",")!=std::string::npos){
+            if(SDL_getenv("DS_TEST_DEPTH_SCAN"))depth_sample(scene,n);
             std::ofstream file(g_cfg.out+"/list-"+std::to_string(n)+".txt");
             std::ofstream depth(g_cfg.out+"/depth-"+std::to_string(n)+".csv");
             for(const auto& s:scene.commands){
@@ -384,13 +425,18 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
     if(scene && SDL_getenv("DS_PLANE_TRACE")){
         const auto& plane=gpu::layers.plane;
         static std::ofstream trace(g_cfg.out+"/planes.csv");
-        trace<<n<<','<<scene->location<<','<<plane.side<<','<<int(half)<<','<<int(enhanced!=nullptr)<<'\n'<<std::flush;
+        trace<<n<<','<<scene->location<<','<<plane.activeSide()<<','<<int(half)<<','<<int(enhanced!=nullptr)<<'\n'<<std::flush;
+        if(plane.activeSide() && enhanced){
+            static std::ofstream steps(g_cfg.out+"/steps.csv");
+            const auto& pose=half ? plane.half : plane.pose;
+            steps<<n<<','<<(half ? gpu::layers.eighths : 0)<<','<<pose.u[3]<<','<<pose.v[3]<<'\n'<<std::flush;
+        }
         if(half && gpu::layers.next && scene->location!=gpu::layers.next->location){
             static std::ofstream transitions(g_cfg.out+"/transitions.csv");
             int moving=0;
             for(const auto& face:gpu::layers.motion)
                 moving+=std::any_of(face.begin(),face.end(),[](gpu::Point d){return d.x || d.y;});
-            transitions<<n<<','<<moving<<','<<plane.side<<','<<plane.half.u[3]<<','<<plane.half.v[3]
+            transitions<<n<<','<<moving<<','<<plane.activeSide()<<','<<plane.half.u[3]<<','<<plane.half.v[3]
                        <<','<<plane.half.centre<<','<<plane.half.slope<<'\n'<<std::flush;
         }
     }
@@ -401,9 +447,11 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
             const auto& a=scene->anchors[i];
             const auto& q=scene->commands[i];
             auto step=half?gpu::layers.motion[i]:gpu::Travel{};
+            // Keep the existing trace in half pixels, including on longer holds.
+            auto delta=[](int v){return std::lround(v*gpu::layers.eighths*.25);};
             trace<<n<<','<<scene->serial<<','<<half<<','<<a.key<<','<<q.src<<','<<q.ctrl;
             for(int c=0;c<4;++c)
-                trace<<','<<2*q.p[c].x+step[c].x<<','<<2*q.p[c].y+step[c].y;
+                trace<<','<<2*q.p[c].x+delta(step[c].x)<<','<<2*q.p[c].y+delta(step[c].y);
             trace<<'\n';
         }
         trace.flush();
@@ -447,6 +495,16 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
             filter=!filter;
             upload(*g_last);
             capture(renderer,"back-");
+        }
+        if(enhanced && SDL_getenv("DS_TEST_BACKGROUNDS")){
+            const auto before=ui::opt;
+            ui::opt[ui::Backgrounds]^=1;
+            apply_changes(before);
+            capture(renderer,"toggle-");
+            const auto after=ui::opt;
+            ui::opt=before;
+            apply_changes(after);
+            capture(renderer,"return-");
         }
         if(enhanced && SDL_getenv("DS_TEST_DISTANCE")){
             // Same paused scene, using the menu's real change handler.

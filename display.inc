@@ -294,6 +294,10 @@ void host_present(const Frame& frame) {
         // timeline before the first upload, including any queued samples.
         gpu::reset();
         dialogue::begin(false);
+        if(world_view::enabled && frame.w==352 && frame.h==240 && gpu::restore_held()){
+            Frame held;
+            vdp2_compose(held);
+        }
         ui::clear_startup();
         confirmUntil=0;
         captureDisplay=captureGuide=false;

@@ -61,13 +61,46 @@ def check(root, exe, bank=None):
         require((off/f"shot-{n}.png").read_bytes()==(main/f"shot-{n}.png").read_bytes(),
                 "Native picture changed with startup style")
     if bank:
-        # Highlight the Erase command and move the cursor. Never confirm a file.
+        # All destructive choices run against copies under the test root.
         files=run("saved",[1180,1280,1360,1420],
                   "650:START,660:,810:A,820:,1240:DOWN,1251:,1300:A,1310:,1390:UP,1400:",
                   960,backup=bank,seed=source)
         require(all(changed(files,n) for n in (1180,1280,1360,1420)),"Missing populated menu")
         require(shot(files,1180)!=shot(files,1280) and shot(files,1280)!=shot(files,1360),"Begin and Erase focus")
         require((files/"backup.bin").read_bytes()==bank.read_bytes(),"Selecting a command wrote a save")
+        original=bank.read_bytes()
+        if len(original)==2016 and original[0x44:0x47]==bytes([1,1,1]):
+            # Open the highlighted file directly. Navigating first can mask
+            # a double-consumed confirm. Leave time to release before Yes.
+            keys=("650:START,660:,810:A,820:,1240:DOWN,1251:,1300:PAD_A,1310:,"
+                  "1410:PAD_A,1440:,1470:UP,1482:,")
+            for name,key in (("cancel","B"),("erase","PAD_A")):
+                # Confirm should leave a working selector, even if the button
+                # stays down. Navigate back to Erase and back to Begin.
+                fields=[1360,1450,1500,1580,1640,1710]
+                result=run(name,fields,keys+f"1530:{key},1570:,1610:DOWN,1622:,1680:UP,1692:",
+                           960,bank,source)
+                require(all(changed(result,n) for n in fields),"Erase reverted to Saturn UI")
+                require(len({shot(result,n) for n in fields[:3]})==3,
+                        "File, No and Yes must show separate highlights")
+                require(shot(result,1580)!=shot(result,1640) and shot(result,1580)==shot(result,1710),
+                        "File selector did not respond after confirmation")
+                # The reference capture also invalidates the texture once
+                # per shot. Idle fields must not keep regenerating it.
+                menu=(result/"log.txt").read_text(errors="replace")
+                for choice in ("No","Yes"):
+                    require(1<=menu.count(f"File menu: erase {choice} at field")<=2,
+                            f"Unexpected redraws of the {choice} selection")
+                require(menu.count("File menu: left erase prompt")==1,"Did not leave confirmation once")
+                after=(result/"backup.bin").read_bytes()
+                if name=="cancel":
+                    require(after==original,"Cancel changed a file")
+                else:
+                    selected=original[0x47]
+                    require(after[0x44:0x47]==bytes(i!=selected for i in range(3)),
+                            "Incorrect file erased")
+            require(bank.read_bytes()==original,"Source backup changed")
+            print("PASS. Held confirm, PC Yes/No, Cancel, erase and further navigation on a copy.",flush=True)
     print(f"PASS. Startup, original mode, file navigation and Sound Test at {root}",flush=True)
 
 

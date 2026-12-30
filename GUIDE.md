@@ -16,7 +16,7 @@ Keep the CUE and both original BIN files together. A CUE describes where the tra
 
 ### Settings
 
-**F1 → Game → Startup style** switches between **Parallels** and **Original**. Parallels frames the live title artwork at the window's aspect ratio and shows your bindings. Game Files displays the current route, location and play time. It follows the game's own selection and keeps the original Sound Test, movies and confirmation screens. Original restores the Saturn title and file selector. These changes affect the displayed picture only.
+**F1 → Game → Startup style** switches between **Parallels** and **Original**. Parallels frames the live title artwork at the window's aspect ratio and shows your bindings. Game Files displays the current route, location and play time. The Erase prompt keeps the chosen file highlighted and starts on **No**. Sound Test, movies and device errors use the game's original screens. Original restores the Saturn title, file selector and erase prompt. These changes affect the displayed picture only.
 
 Use Tab, Shift+Tab, Q/E or the controller bumpers to change tabs. Move and adjust with arrows, D-pad or left stick. Confirm with Enter, Z or the bottom face button. The mouse can select tabs, change values and drag sliders. Reset tab asks for confirmation. Resume or close the menu to save changes to `PC/settings.ini`. Quick changes with F6, F10 and F11 also persist.
 
@@ -42,7 +42,7 @@ The build includes a small set of glyphs from [MFB Oldstyle Regular 2.3](https:/
 
 Choose **F1 → Video → 3D motion → 60 FPS** for smoother camera movement, characters and shadows. **Original** keeps the game's scene cadence. The first launch with existing GPU settings selects 60 FPS unless you already saved a choice. Selecting 60 FPS enables GPU rendering. Switching to Software 1x restores Original.
 
-The US release usually prepares a 3D scene every two refreshes. On the second refresh the GPU draws a new pose at the halfway point, using the next scene already available in the other drawing buffer. It tracks each object, surface and shadow through changes in draw order. The game still decides when to change a sprite's artwork, play a sound or register a hit. It keeps the same jump arc, countdown and combat speed.
+The US release usually prepares a 3D scene every two refreshes. On the second refresh the GPU draws a new pose at the halfway point, using the next scene already available in the other drawing buffer. If a map change holds the same drawing buffer for a third or fourth refresh, the camera, surfaces and lights continue towards the next pose. The swamp water follows the same camera movement. The game still decides when to change a sprite's artwork, play a sound or register a hit. It keeps the same jump arc, countdown and combat speed.
 
 The extra poses are limited to compatible 3D draws. Movies, menus, text, cuts, newly visible objects and the first picture after a load can keep their original cadence. A stationary scene can look identical across several refreshes. F12 in **As displayed** mode captures the rendered picture. Save states retain the original game frame.
 
@@ -51,17 +51,17 @@ The extra poses are limited to compatible 3D draws. Movies, menus, text, cuts, n
 Go to **F1 → Video → HD-2D** in a 3D scene. Hold **Space** or **Y** to hide the menu. While holding, use **Left / Right** or the D-pad to compare presets on exactly the same frame. Release to return to the menu with your selection.
 
 - **Off** is the default. It bypasses the lighting passes and leaves the other video settings alone.
-- **Light** adds soft character shadows, gentle local light and a little outdoor depth of field.
-- **Full** uses the previous Light preset's shadows, colour and glow, with outdoor depth of field raised from 40% to 50%. An existing selection of the old Light preset moves to Full once. Both presets leave vignette off.
+- **Light** adds soft character shadows, gentle local light and 25% depth of field.
+- **Full** uses the previous Light preset's shadows, colour and glow, with 50% depth of field. An existing selection of the old Light preset moves to Full once. Both presets leave vignette off.
 - **Custom** opens ten sliders. A new mix starts at Full. You can adjust the selected slider while holding preview. Switching presets remembers your mix, including values from older builds. **Reset tab** restores all Video defaults, including the mix.
 
 **Soft shadows** replaces the game's character shadow with a dark centre and feathered edges. It follows the original shadow's position and size. Set it to zero to use the original artwork.
 
 **Local lights** controls halos and the coloured light falling on nearby characters and surfaces. The builder recognises selected artwork on your disc, including ship lamps, torch brackets, neon signs, blue floor strips, luminous windows, ice and lava. Matching fixtures carry their lights across rooms. **Bloom** adds a more general glow to bright scenery.
 
-For a softer background with the same lamp glow as Full, choose **Custom**. Set **Local lights** to **45%** and **Bloom** to **15%**, then raise **Outdoor depth of field** above **50%**. An existing Custom mix keeps its saved slider values.
+For a softer background with the same lamp glow as Full, choose **Custom**. Set **Local lights** to **45%** and **Bloom** to **15%**, then raise **Depth of field** above **50%**. An existing Custom mix keeps its saved slider values.
 
-**Outdoor depth of field** follows Garian's distance in recognised outdoor exploration scenes. It keeps characters, nearby platforms, interiors and fights in focus. **Distance haze** fades distant scenery. Both need a reliable player depth.
+**Depth of field** softens distant scenery in all 3D scenes, including interiors and battles. It follows Garian during exploration and uses the camera target during fights and scripted views. A small room can show less blur than a long corridor. Characters, dialogue and the HUD stay sharp. Set this slider to zero to disable just the blur. **Distance haze** separately fades distant scenery during exploration.
 
 **Soft lighting** follows character height and the angle of scenery. **Rim light** catches edges inside a sprite. **Ambient occlusion** shades creases between surfaces. **Colour grading** warms highlights and cools shadows. **Vignette** shades the corners. The dialogue font, texture packs and HD-2D are independent.
 
@@ -89,22 +89,28 @@ For wider displays choose **Ultrawide 21:9** or **Ultrawide 32:9**. The 21:9 opt
 
 **F1 → Video → Camera distance** offers **Original**, **+10%**, **+15%**, **+20%** and **+25%**. Each percentage describes the extra width and height of the view during exploration. Try +15% for about a third more visible area. Hold **Space** or **Y** to preview it. Selecting a wider view enables GPU rendering. Switching to Software 1x resets distance to Original.
 
-**F1 → Video → True transparency** blends glass and lights drawn with the Saturn mesh effect at 50% opacity. It starts on for GPU users with no saved preference. Turn it off to restore the original checkerboard. Hold **Space** or **Y** to preview the current scene. Enabling it from software mode selects GPU 1x. Switching to Software 1x turns it off. Patterns painted into textures stay intact.
+**F1 → Video → True transparency** replaces the Saturn’s checkerboard mesh with 50% opacity. You can see it in the floor reflections at Kurt’s mansion and the glass and lights on the ship. Hold **Space** or **Y** to preview the current scene. Patterns painted into textures stay intact.
 
-**Smooth backgrounds** draws the water in Jailer’s Port, the sea behind the ship’s crates and glass walkway, and the mist under the tower bridges at the selected GPU resolution and camera distance. It also recognises compatible repeating tile patterns on other routes. At 60 FPS these backgrounds follow the camera on intermediate refreshes. Waves and mist keep their original animation timing. Looking up at the tower reveals a separate cloud layer above the mist. GPU 1x with Original motion and distance keeps the native samples outside linked water areas.
+True transparency starts on for GPU users with no saved preference. Turn it off to restore the original checkerboard. Switching to Software 1x turns it off. If you switch back to GPU rendering, turn it on again to restore the blended effects. Enabling it from software mode selects GPU 1x.
 
-Widescreen adds 38 source pixels per side. Camera distance widens the field of view by projecting scenery, sprites and shadows at the selected scale. It also recovers surfaces above and below the original frame. When the game culls a static model by its centre, the renderer checks whether any of its faces are still visible. This keeps the building by the bird bridge in view at Jailer’s Port. The game retains its camera position, movement, timing and visibility checks. Combat keeps its original distance. The HUD and text stay at their normal size. A higher resolution cannot add detail to the source textures. Other rooms and moving objects may still show gaps or pop-in.
+**Smooth backgrounds** draws the mine’s lava, the water in Jailer’s Port, the sea behind the ship’s crates and glass walkway, and the mist under the tower bridges at the selected GPU resolution and camera distance. The renderer recognises the repeating tiles wherever the game uses them. In the mine, the lava continues into the empty corners exposed by widescreen. At 60 FPS the surface follows the camera on intermediate refreshes while the original animation keeps its timing. Looking up at the tower reveals a separate cloud layer above the mist. GPU 1x with Original motion and distance keeps the native samples outside linked water areas.
 
-Two GPU options in **F1 → Video** start on. Resume play to see their effect. Software rendering keeps the original behaviour.
+Widescreen adds 38 source pixels per side. Camera distance widens the field of view by projecting scenery, sprites and shadows at the selected scale. It also recovers surfaces above and below the original frame. When the game rejects a model by its centre or discards a surface because one corner is too far off screen, the renderer checks which faces still belong in the wider view. This covers static buildings and moving models such as the gate panels at Jailer’s Port. The game retains its camera position, movement, timing and visibility checks. Combat keeps its original distance. The HUD and text stay at their normal size. A higher resolution cannot add detail to the source textures. Other rooms and moving objects may still show gaps or pop-in.
 
-- **Connected scenery** aligns paired exits using common objects on both sides. At 60 FPS the renderer follows shared surfaces across the change in room coordinates. On the swamp bridge you can see the far bank, bird and logs before stepping off the current map. The bird borrows the companion's flying pose and the logs use their starting or last visible positions. Their animation can shift as the game takes over. Doors, collision and story events keep their usual timing.
-- **Smooth backgrounds** handles other compatible repeating planes. Turn it off to restore the original samples in those scenes.
+Two GPU options in **F1 → Video** start on. Software rendering keeps the original behaviour.
+
+- **Connected scenery** aligns paired exits using common objects on both sides. Resume play to see the change. At 60 FPS the renderer follows shared surfaces across the change in room coordinates. On the swamp bridge you can see the far bank, bird and logs before stepping off the current map. The bird borrows the companion's flying pose and the logs use their starting or last visible positions. Their animation can shift as the game takes over. Doors, collision and story events keep their usual timing.
+- **Smooth backgrounds** handles other compatible repeating planes. Turn it off to restore the original samples in those scenes. Hold **Space** or **Y** after each change to compare the same frame.
 
 The GPU automatically aligns water across linked maps, including the swamp and ship, even when **Connected scenery** is off. It also checks opaque surfaces pixel by pixel and joins adjacent terrain. Equal depths retain the original ordering. The renderer checks the positions of characters and furniture separately. During combat, fighters remain visible through narrow posts. Irregular shapes and corners can still have sorting errors.
 
 Moving platforms can consist of several stacked models. The GPU joins matching edges when two sections with the same footprint round one world unit apart. At higher resolutions it extends the upper wood texture underneath a cutout top to close small gaps at the rim. These adjustments leave platform physics, collision and the original saved picture unchanged.
 
 The GPU path requires Direct3D 11 feature level 11. The builder uses the Windows D3D shader compiler to embed the compute shaders in the player. Loading a state reuses this bytecode. The player uses the native picture for movies, unsupported frames and the initial picture after loading a state. After enabling GPU mode, resume play to let the game supply a new scene. Select **Game → F12 screenshots → As displayed** to capture the enhanced image. Original screenshots and slot previews keep the Saturn frame. If GPU setup fails, the player returns to software rendering. Check the current run log for the selected renderer and resolution.
+
+### Erase an in-game file
+
+From **Start Game**, select **Erase**, then choose the file. Release Confirm. The game highlights **No** first. Move up to **Yes** and confirm again to erase that file from the active profile. This leaves F1 save states and their backups in place.
 
 ### Save profiles
 
@@ -132,11 +138,13 @@ Save states require the same US disc layout and a compatible Windows x64 build. 
 
 Use the game's save system. The regular player uses `PC/saves/backup.bin`. Back this up with the game closed, especially before testing new builds. A successful backup write replaces the previous file via a temporary file. The opening creates a slot before any progress has been saved. Reopening that slot has been tested. The local save state tests also reopen saves from Seabandits and J.Port. Saving and resuming every route still needs a playthrough.
 
-For a problem, keep `PC/last-run.log` and `PC/saves/hw-log.txt` before relaunching. In-game loads stay in the same log. A player launched directly with `--restore-slot` or `--restore-backup` uses `PC/last-restore.log`. Note the last room and input. Press F12 before leaving a visual glitch. If a damaged backup is reported, preserve the file for recovery. The game needs write access to the PC directory.
+For a problem, keep `PC/last-run.log` and `PC/saves/hw-log.txt` before relaunching. The next normal launch keeps one previous session in `PC/previous-run.log`. In-game loads stay in the same log. A player launched directly with `--restore-slot` or `--restore-backup` uses `PC/last-restore.log`. Note the last room and input. Press F12 before leaving a visual glitch. If a damaged backup is reported, preserve the file for recovery. The game needs write access to the PC directory.
 
 ## Build from your own disc
 
-Clone the repository or extract the builder ZIP into a writable folder. The first build needs Git, Python 3.12 with Tk, and a 64-bit MinGW-w64 GCC with C++20 on PATH. The tested compiler is GCC 10.3.0. With these installed, drag the CUE or ISO onto **Build.cmd** or double-click the script and select your image.
+For the Windows release ZIP, follow [Play on Windows](README.md#play-on-windows). Its tools are bundled.
+
+To build directly from source, clone the repository or extract the source ZIP into a writable folder. This path needs Git, Python 3.12 with Tk, and a 64-bit MinGW-w64 GCC with C++20 on PATH. The tested compiler is GCC 10.3.0. With these installed, drag the CUE or ISO onto **Build.cmd** or double-click the script and select your image.
 
 The first build downloads pinned open-source tools from GitHub. It does not upload the disc. If the dependencies are already present, builds work offline. Close the game before rebuilding. The equivalent commands from the project folder are
 
@@ -185,6 +193,8 @@ Both presets retain their edits when switching. Resume to save them to `PC/setti
 | Camera | LT or RT plus a direction | Saturn L and R use separate camera modes. You can rebind them separately. |
 | Pause | Start | Independent of both the in-game notebook and the PC settings menu. |
 
+**Capture Chance.** Hold **Attack** (Modern **X**, Original **Saturn A**) to charge the thin white meter below your health. The initial press also swings your sword, so start charging before the opponent is on their last few hit points. Keep holding after landing a hit. When **Capture Chance** appears over a downed enemy and the meter is full and flashing, release Attack and tap it again near them before they stand up. A tap with a partial meter is a normal attack. Jump / Talk jumps in combat and repeats while held.
+
 The preset keeps other game-specific actions under the original rules. Dialogue accepts several face buttons. The carry and throw routines share the pickup button. Scripted rewards handled by a conversation still follow the dialogue controls. The game chooses attacks and follow-ups according to combat state. A combined action such as Jump / Talk moves as a unit when rebound.
 
 Tap **Attack** to finish the current text, including wrapped rows. Holding it cannot select an answer, advance to the next page or swing when play resumes. Release and press again for another reveal. On **Original**, Saturn A combines Talk and attack, so reveal uses **Saturn Y** (top face button or keyboard **S**). Both layouts follow your custom bindings.
@@ -196,6 +206,8 @@ In the US build, `PROGRAM.002` checks jumps at `060108EC` before the shared fiel
 `PROGRAM.004` handles a reveal in its existing glyph loop at `00293D1C`, after checking for confirmation and choices. The decoder still handles names and script controls. Only a soft row break can continue inside the enlarged glyph budget. The input layer consumes the press until release, including across a save and load.
 
 Run `python verify_actions.py --ship-save PATH` with a copy of the specific Seabandits test save. It tests wrapped speech, Jack's Yes/No prompt, a page break in the captain's speech, held inputs through loading and combat entry, item handling, the cabin key and F-Bilan. A second check starts both control schemes from the same battle snapshot and compares 70 frames and every byte of the victory state. Earlier exploration inputs can change the fight's starting conditions. The preset does not predetermine its outcome.
+
+Run `python verify_actions.py --dma-state PATH` with the private US snapshot at field 76585 to play through the Bios fight on both layouts. The test checks held Jump and release, charging, Capture Chance, the **Captured** message, the 50-point bonus and identical final machine states.
 
 ### Stair camera
 
@@ -217,7 +229,7 @@ On confirmation the player checks the requested file and captures the running ma
 
 Run `python verify_textures.py --port-state PATH` with the private J.Port field 1970 snapshot. This creates a separate player and synthetic test PNGs. It checks ordinary F12 screenshots, the Shift+F12 guide, fallback, mirroring, changing a tile in place, sprite animation, filtering and unchanged saves.
 
-Run `python verify_startup.py` to compare the title, focus changes, handoff, empty file menu and Sound Test against the original screen. Add `--bank PC/saves/backup.bin` to include a private copy of a populated bank. Run `python verify_menu.py --native --profiles --backup` to switch profiles from the title, edit a Unicode name, check that the default profile stays untouched and load from the second profile. Omit `--backup` to test F9.
+Run `python verify_startup.py` to compare the title, focus changes, handoff, empty file menu and Sound Test against the original screen. Add `--bank PC/saves/backup.bin` to test a private copy of a populated bank. With all three files occupied this also checks the Parallels prompt, held Confirm, Cancel and Yes, and controller navigation after returning to the file list. The standard `verify.py` run checks Erase on all three file positions in a disposable bank and reopens it in a fresh process. Run `python verify_menu.py --native --profiles --backup` to switch profiles from the title, edit a Unicode name, check that the default profile stays untouched and load from the second profile. Omit `--backup` to test F9.
 
 [gpu_scene.cpp](gpu_scene.cpp) observes projected faces and preserves each drawing buffer's texture data. [gpu_shader.inc](gpu_shader.inc) draws the spans in parallel and resolves overlap by command order. [gpu.cpp](gpu.cpp) uses the same Direct3D device as SDL. Background and snapshot workers complete within the current field. The regular display path has no GPU readback. Displayed screenshots request a readback explicitly.
 
@@ -237,7 +249,7 @@ The following optional `verify_gpu.py` checks take private US snapshots. They wo
 
 | Option | Starting field | Check |
 | --- | ---: | --- |
-| `--gate-state PATH` | 22708 | Follow the gate floor across the original visibility boundary at both widths, then walk to the café and check the bartender against the counter. |
+| `--gate-state PATH` | 22708 | Check the floor at the gate, walk past the doors in both directions at 16:9, 21:9 and 32:9, then check the bartender against the counter in the café. |
 | `--street-state PATH` | 35367 | Keep the fighter visible in front of the post while standing and during knockout. |
 | `--basin-state PATH` | 45525 | Keep the basin in front of Garian’s legs in the blue room. |
 | `--bed-state PATH` | 52729 | Keep Garian in front of the wall cabinet while standing on the bed in the purple room. |
@@ -245,14 +257,21 @@ The following optional `verify_gpu.py` checks take private US snapshots. They wo
 | `--log-state PATH` | 59697 | Check both joins and the rim of a moving log above the water. |
 | `--crossing-state PATH` | 69479 | Walk across the plank bridge and back. Check both map changes, the far bank, the red bird and the positions of the logs. |
 | `--dma-state PATH` | 76585 | Resume the interrupted display list, watch the encounter and enter the Bios fight. |
+| `--drizzit-state PATH` | 437739 | Check the scales behind Big Drizzit’s horns on both saved buffers, then advance the Warden’s line and compare the live scene and final game state. |
+| `--lift-state PATH` | 488856 | Ride the lift, then walk past the bunks at the lower stop. Check that the furniture stays behind Garian with both Original and +15% camera distance. |
+| `--copper-state PATH` | 528117 | Watch the ladder lower against the pillar after the Copper Statue fight. Climb through both rooms and check that the rungs stay behind Garian. |
 
 Run `python verify_gpu.py --backgrounds` for the glass walkway, tower bridges and horizon in the title demo. Add `--deck-state PATH` with a US field 2600 snapshot from the battle route in `verify_checkpoints.py` for the sea behind the crates. These tests compare eight moving refreshes at 4x with Original motion and check that both modes produce identical game states. The background, port and bridge options can run together.
+
+Run `python verify_gpu.py --mine-state PATH` with the US mine entrance snapshot at field 403733 to check the lava at 4x, the widescreen corner, motion and switching Smooth backgrounds on and off while paused. The test compares native frames and the full saved game state in both modes.
 
 ### Checking maps
 
 Run `python verify_maps.py` after building to check the US disc's map directory, exit pairs and model references. The report stays in a new folder under `build`. The following optional checks use private copies of US states.
 
 - `python verify_maps.py --state PATH` uses the field 69479 bridge state to visit rooms. Open `atlas.html` in the output folder. The survey retries dim or empty views from another position and can hold the test character above a missing platform. Scripted redirections and placeholder rooms may have no useful image. A camera visit does not establish story access or correct visibility from every angle.
+- `python verify_maps.py --depth` counts flat cutouts sharing a plane with solid surfaces in every map entry. Add `--state PATH` to capture the atlas with draw order, camera and texture coverage, then check both sides of two barred gates and three positions at two framed doors. Open `depth.html` to filter the review queue. The estimates in `depth.json` flag possible clipping, including intentional overlaps at railings and doorways. Confirm suspected faults with a second angle or a movement test.
+- `python verify_depth.py FOLDER` rebuilds the depth report from an existing depth atlas without starting the game. Keep the traces, pictures and snapshots local.
 - `python verify_maps.py --walks --state PATH` uses that same state, places the character near each seamless exit and walks across using controller input. Check `walks.json` for each direction. The two fenced approaches can block the return trip.
 - `python verify_maps.py --walk-motion --walk-aspect 32:9 --state PATH` compares the ultrawide walk with a second run at 4× widescreen with 60 FPS motion. It checks the map change times, the extra pose on each crossing, water height and texture movement, and the original pictures where the shots overlap. Allow several GB of free space for the private captures.
 - `python verify_maps.py --effects --state PATH` uses the same state to compare camera motion, repeating backgrounds and saved machine state on eight routes. It also checks the covered and uncovered pixels of six mesh effects, including overlaps with terrain seams.

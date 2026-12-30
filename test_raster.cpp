@@ -57,6 +57,26 @@ static bool visibility_checks() {
         if(box.reverse(actor,{400,300,400},false) || box.reverse(actor,{400,300,400},true))return false;
     }
     if(Box{{0,0,0},{64,0,64}}.compact() || Box{{0,0,0},{256,32,48}}.compact())return false;
+    // Suspended gates must hide actors only on the far side, regardless
+    // of which half of the gate P002 submitted first.
+    for(bool alongX:{false,true})for(int side:{-1,1})for(int camera:{-1,1})for(int edge:{0,4}){
+        Box gate{{alongX?0:-edge,32,alongX?-edge:0},{alongX?64:edge,160,alongX?edge:64}};
+        Position feet{alongX?32:side*32,0,alongX?side*32:32};
+        std::array<int,3> eye{camera*400,300,camera*400};
+        if(gate.framedGate(gate)!=bool(edge) || gate.framedGate({}))return false;
+        for(bool first:{false,true}){
+            if(gate.gateReverse(feet,eye,first)!=(first!=(side==camera)))return false;
+            Position touching{alongX?32:side*edge,0,alongX?side*edge:32};
+            if(edge && gate.gateReverse(touching,eye,first)!=(first!=(side==camera)))return false;
+            if(gate.gateReverse({0,32,0},eye,first) ||
+               gate.gateReverse({feet.x,160,feet.z},eye,first) ||
+               gate.gateReverse({feet.x,-48,feet.z},eye,first) ||
+               gate.gateReverse(feet,{0,300,0},first) ||
+               gate.gateReverse({alongX?32:80,0,alongX?80:32},eye,first) ||
+               gate.gateReverse({-12,0,-12},eye,first))return false;
+            ++cases;
+        }
+    }
     // Exterior test for composite walls, with the actor rising beside
     // either face. Never expose an actor through a wall from inside.
     for(int wide:{144,224,512})for(int thin:{0,8,72,192})

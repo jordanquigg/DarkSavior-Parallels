@@ -208,8 +208,11 @@ static int launch() {
     if (check) return ds_open_disc(utf8(selection)) ? 0 : 2;
     if (!custom_out) fs::create_directories(headless ? "checks" : "saves");
     const char* log=checkpoint::loading ? "last-restore.log" : "last-run.log";
-    if (interactive && !custom_out && std::freopen(log, "w", stderr))
-        std::setvbuf(stderr, nullptr, _IONBF, 0);
+    if (interactive && !custom_out) {
+        // Keep one run for diagnosing a hang after the player relaunches.
+        if (!checkpoint::loading) MoveFileExA(log, "previous-run.log", MOVEFILE_REPLACE_EXISTING);
+        if (std::freopen(log, "w", stderr)) std::setvbuf(stderr, nullptr, _IONBF, 0);
+    }
     pass.insert(pass.end(), {"--cue", utf8(selection)});
     std::vector<char*> argv;
     for (auto& value : pass) argv.push_back(value.data());
