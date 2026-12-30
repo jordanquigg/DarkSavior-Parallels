@@ -1,0 +1,200 @@
+DARK SAVIOR   /   PARALLELS   /   US edition   /   Windows x64
+Experimental build from your own disc
+
+Open DarkSavior.exe. Keep SDL3.dll beside it.
+Press Enter during the Climax movie to skip it. The canyon appears for
+a few seconds. At Press Start, press Enter again and then Z to confirm
+Start Game. On the controller, use Start and the bottom face button.
+F1 > Game > Startup style changes the title and file menu. Original
+restores the Saturn screens. Both use the same inputs and save files.
+
+You can drag your CUE onto the EXE to change discs. Keep both BIN files
+beside the CUE. A data-only ISO or BIN leaves out the CD audio track.
+
+F1 > Controls
+Choose Keyboard or Controller, then Modern or Original. Fresh installs
+use Modern. Older settings keep the existing keyboard and controller
+behaviour, including any Z/X or A/B swap.
+
+Up / Down selects a row. Left / Right chooses Primary or Alternate.
+Press Enter or controller A, or click a slot, then press a key, press
+a button, pull a trigger or move a stick. Let a stick centre first.
+Esc or Back/View cancels capture. A conflict asks before moving or
+swapping an input. Delete, controller X or right-click clears a slot.
+Each device remembers edits to both presets. Reset preset asks before
+restoring just the active set of bindings. The stick dead zone is at
+the bottom of Controller. Resume to save settings.
+
+Original preset
+Saturn             Keyboard        Original Layout
+Directions         Arrows          D-pad or left stick
+Start              Enter           Start
+A, B, C            Z, X, C         South, East, right shoulder
+X, Y, Z            A, S, D         West, North, left shoulder
+L, R               Q, W            Left and right triggers
+
+Modern preset
+Controller   Keyboard     Action
+A            Z            Talk or use a door in reach, otherwise jump. Confirm.
+X            X            Pick up, attack or reveal the current dialogue
+Y            A            Open the in-game notebook during exploration
+B            S            Cancel or jump without interacting
+RB           C            Hold with a direction to run
+LT / RT      Q / W        Hold with a direction for camera controls
+LB           D            Saturn Z
+Start        Enter        Pause the game
+D-pad/stick  Arrows       Move
+
+Face an item and press X to pick it up, even while moving. The Jump /
+Talk action can jump past items. Attack also handles carried objects.
+
+During dialogue, tap Attack once to reveal the rest of the current
+message, including wrapped rows. It stops at the next prompt. Talk
+still speeds up text, advances and confirms. Holding or tapping Attack
+again at a choice leaves the choice alone. Release before attacking.
+Modern uses your Attack binding (X by default). Original combines Talk
+and attack, so use Saturn Y to reveal (top face button or keyboard S).
+
+PC shortcuts and F1 navigation stay fixed. In F1 the bottom face button
+confirms and the right face button goes back.
+
+F1 or Back/View     Settings and pause
+F5                  Save immediately, keeping one previous state per slot
+F6                  Cycle through save state slots 1, 2 and 3
+F9 twice            Load the selected state. Esc cancels a pending load.
+F10                 Cycle Sharp, Smooth and Scale2x
+F11 or Alt+Enter    Toggle fullscreen
+F12                 Save screenshot to saves
+Esc                 Close settings, or quit while playing
+
+Settings
+Use Tab or Q/E to change tabs, arrows to move or adjust, and Enter to
+confirm. On a pad use the bumpers, D-pad, bottom button and right button.
+Scroll with the wheel, scrollbar or Page Up/Down. Home/End goes to the
+first/last option. You can also click rows and drag sliders.
+Hold Space or the upper face button under Video to preview the picture.
+F1 or Resume saves settings. Vertical sync starts off for low lag.
+
+F1 > Video > Aspect ratio > Widescreen 16:9
+F1 > Video > Internal resolution > GPU 4x
+The widescreen game view runs at 1712 x 960 before display scaling.
+Ultrawide 21:9 and 32:9 reveal more of the world on wider monitors.
+The HUD and dialogue stay in the centre. Resume play after changing
+the aspect ratio to collect any newly visible scenery.
+GPU 1x through 4x require Direct3D 11. Try GPU 2x on slower hardware.
+Software 1x returns to the original width. Movies and the first picture
+after loading a save state use their original framing. Resume to see
+the next enhanced game scene. To capture it with F12, choose Game >
+F12 screenshots > As displayed.
+
+F1 > Video > Colour preset
+Original leaves the palette alone. Try Warm, Cool, Vivid or Soft.
+Hold Space or Y to preview the game. The F1 menu keeps its own colours.
+
+F1 > Video > Custom textures
+Off                 Keep original artwork
+On                  Load replacement PNGs from the Textures folder
+Inspect             Also make a clickable guide when you press F12
+Open saves\textures-N.html and click the image to find a filename.
+See Textures\Readme.txt for file sizes, filtering and reload steps.
+
+F1 > Video > 3D motion
+60 FPS              Draw camera and character movement at 59.94 Hz on the GPU
+Original            Use the original scene update rate
+Game time, combat, sprite poses and movies keep their original timing.
+Selecting 60 FPS enables GPU rendering. Software 1x restores Original.
+
+F1 > Video > True transparency
+On                  Blend glass and light effects at 50% opacity
+Off                 Show the original checkerboard
+Hold Space or Y to preview. Turning it on in software mode selects GPU 1x.
+Switching to Software 1x turns it off.
+
+F1 > Video > HD characters
+Off                 Original sprites (default)
+On                  Smooth character outlines and shading on the GPU
+Hold Space or Y to preview. Try GPU 4x with the Sharp pixel filter.
+Turning it on selects at least GPU 2x. Selecting 1x turns it off.
+Scenery, text and the HUD keep their existing rendering.
+
+F1 > Video > HD environments
+Off                 Original scenery textures (default)
+On                  Smooth 3D surfaces such as bricks, railings and floors
+Character and scenery filters work independently. Hold Space or Y to preview.
+Use GPU 4x and Sharp for a clear comparison. Turning either switch on
+selects at least GPU 2x. Selecting 1x turns both off.
+
+F1 > Video > HD dialogue font
+Off                 Original lettering (default)
+On                  MFB Oldstyle for supported dialogue and choices
+Hold Space or Y during a conversation to preview the lettering.
+Works at any internal resolution. The cursor and HUD stay original.
+
+F1 > Video > Connected scenery
+On                  Draw the adjacent bank at supported GPU crossings
+Off                 Show the map change at its original boundary
+With 60 FPS motion, shared scenery also moves through the change.
+
+F1 > Video > Scenery depth fixes
+On                  Correct depth and close seams between adjoining surfaces
+Off                 Preserve the original draw order
+
+F1 > Video > Continuous water
+On                  Keep water aligned as you move between linked maps
+Off                 Use the original local water projection on those maps
+
+F1 > Video > Smooth backgrounds
+On                  Draw other repeating water and mist at GPU resolution
+Off                 Use original samples for those backgrounds
+Use Continuous water for linked maps. These four switches take effect
+when you resume on the GPU. Software mode uses the original renderer.
+
+F1 > Video > Camera distance
+Original, +10%, +15%, +20% or +25% more of the level in each direction.
+Hold Space or Y to preview. Fighting keeps its original view. Choosing
+more distance enables GPU rendering. Software 1x resets the distance.
+
+F1 > Video > Stair camera smoothing
+Off                 Original camera movement
+Normal              Shorter rise that catches up sooner
+Full (default)      Smooth stairs and uneven planks as you walk or run
+Jumps, falls and manual camera controls keep their usual response.
+
+Save profiles
+At Press Start or the Start Game / Sound Test menu, go to F1 > Game >
+Save profile. Left and right switch profiles. Enter, controller A or a
+click on the name opens keyboard editing. Enter saves and Esc cancels.
+Delete clears the name. A blank name restores the default label.
+
+Profile 1 keeps your existing saves. Profiles 2 through 5 each have a
+folder under saves, such as saves\profile-2. Each has its own game
+files, three save states and previous versions. Check the current name
+on F1 > Save / Load. You can rename it at any time. Switching is locked
+during play. Settings and screenshots are shared.
+
+Save states
+F1 > Save / Load shows all three slots with their pictures and local save
+times. Use left and right to choose a slot, then up and down to choose
+Load state, Save here or Load backup. Confirm with Enter or A. Overwriting
+or loading from the menu asks twice. Esc or B cancels confirmation.
+Highlight Load backup to preview the previous state. Loading it leaves
+the current version in place. Each slot keeps one state-N.bak.dss.
+
+F1 > Game > Prepare state loads is on by default. The first F9 or Load
+press starts checking the disc and preparing graphics in the background.
+Only confirmation loads the state. Esc cancels. Turn this off to save
+the extra background work if you often cancel or notice a hitch.
+
+F9 twice restores the saved moment and pauses there. Press Space,
+Enter, the bottom face button or click to continue. F5 works while paused
+in F1 settings as well as during play. Keep saves\state-*.dss private.
+States require a compatible build and the same disc layout. Older
+quick-*.dss input recordings are separate and stay untouched.
+Use this build or newer to open states saved during a smoothed step.
+Loading leaves the game's normal saves on disk in place. Future saves
+inside the game can still overwrite those slots.
+
+Save from inside the game. Keep a copy of the saves folder before trying
+a different build. Save progress and later chapters still need playtesting.
+For a problem, keep last-run.log (last-restore.log after loading) and
+saves\hw-log.txt before launching again.

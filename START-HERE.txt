@@ -1,0 +1,30 @@
+DARK SAVIOR   /   PARALLELS                             WINDOWS x64
+Experimental preview
+
+1. Extract this entire ZIP to a writable folder. Keep 2 GB free.
+2. Open Parallels.exe and browse to your own Dark Savior (USA) disc.
+   Pick the .cue with both .bin tracks beside it for CD audio.
+   A data ISO or the first BIN works without the CD audio track.
+3. Choose Build game. The first build downloads about 293 MB of portable
+   tools and may take several minutes. No administrator access, Git,
+   system Python, compiler installation or separate Saturn BIOS is needed.
+4. Select Play game. Next time you can open PC\DarkSavior.exe directly.
+
+Keep your disc files available. The game reads them as you play.
+If you move them, open Parallels.exe and choose the new disc location.
+
+Use Windows 10 or 11 x64 with .NET Framework 4.8. The optional enhanced
+renderer needs Direct3D 11 feature level 11.0. Only US MK-81304 V1.000
+is supported. CHD, European and Japanese editions are unsupported.
+
+Enter starts the game. Z confirms. F1 opens the controls, graphics and
+save-state menu. Use in-game saves for long-term progress.
+
+Before updating, close the game and back up PC\saves and PC\settings.ini.
+Extract a newer ZIP into this same folder and run Parallels.exe again.
+With RecompLauncher, use Easy Setup and Play instead. Its Data folder
+holds the PC folder and build cache.
+
+No original game files are included. Keep the generated player, build
+cache, saves and disc image private. The licence applies to the project's
+own code. See licenses for third-party notices.

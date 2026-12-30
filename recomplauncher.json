@@ -1,0 +1,109 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Dark Savior: Parallels",
+  "repo": "jordanquigg/DarkSavior-Parallels",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Dark Savior (USA) for Sega Saturn, MK-81304 V1.000",
+      "help": "Choose the CUE with both BIN tracks beside it. A data ISO or BIN omits CD audio. Keep your files in place after setup.",
+      "formats": [{ "type": "file", "extensions": ["cue", "iso", "bin"] }],
+      "check": { "iso9660": "0BOOT.BIN" }
+    }
+  ],
+  "prepare": {
+    "program": ["Parallels.exe"],
+    "args": ["--prepare", "--game", "{input:game}"],
+    "label": "Check the US disc and build the Windows player locally",
+    "done": ["{data}/PC/parallels.json", "{data}/PC/DarkSavior.exe", "{data}/PC/SDL3.dll"]
+  },
+  "start": {
+    "program": ["Parallels.exe"],
+    "args": ["--play", "--game", "{input:game}"],
+    "opens": "game"
+  },
+  "saves": [
+    "{data}/PC/saves/backup.bin",
+    "{data}/PC/saves/profile-2/backup.bin",
+    "{data}/PC/saves/profile-3/backup.bin",
+    "{data}/PC/saves/profile-4/backup.bin",
+    "{data}/PC/saves/profile-5/backup.bin",
+    "{data}/PC/settings.ini"
+  ],
+  "folders": {
+    "mods": [{ "path": "{data}/PC/Textures" }],
+    "player": [{ "path": "{data}/PC" }]
+  },
+  "actions": [
+    { "id": "textures", "label": "Open texture packs", "open": "mods" },
+    { "id": "player", "label": "Open player folder", "open": "player" }
+  ],
+  "config": [
+    { "format": "ini", "file": [{ "path": "{data}/PC/settings.ini" }] }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen", "group": "Video", "label": "Display mode",
+      "defaults": { "Video/fullscreen": "0" },
+      "choices": [
+        { "label": "Windowed", "set": { "Video/fullscreen": "0" } },
+        { "label": "Fullscreen", "set": { "Video/fullscreen": "1" } }
+      ]
+    },
+    {
+      "id": "aspect", "group": "Video", "label": "Aspect ratio",
+      "help": "Wider views enable the GPU for 3D scenes. Movies keep their original framing.",
+      "defaults": { "Video/aspect": "0" },
+      "choices": [
+        { "label": "Original NTSC", "set": { "Video/aspect": "0" } },
+        { "label": "4:3", "set": { "Video/aspect": "1" } },
+        { "label": "Square pixels", "set": { "Video/aspect": "2" } },
+        { "label": "Integer scale", "set": { "Video/aspect": "3" } },
+        { "label": "Stretch", "set": { "Video/aspect": "4" } },
+        { "label": "Widescreen 16:9", "set": { "Video/aspect": "5" } },
+        { "label": "Ultrawide 21:9", "set": { "Video/aspect": "6" } },
+        { "label": "Ultrawide 32:9", "set": { "Video/aspect": "7" } }
+      ]
+    },
+    {
+      "id": "resolution", "group": "Video", "label": "Internal resolution",
+      "help": "GPU modes use Direct3D 11. Widescreen or HD options can raise the minimum resolution.",
+      "defaults": { "Video/internal_resolution": "0" },
+      "choices": [
+        { "label": "Software 1×", "set": { "Video/internal_resolution": "0" } },
+        { "label": "GPU 1×", "set": { "Video/internal_resolution": "1" } },
+        { "label": "GPU 2×", "set": { "Video/internal_resolution": "2" } },
+        { "label": "GPU 3×", "set": { "Video/internal_resolution": "3" } },
+        { "label": "GPU 4×", "set": { "Video/internal_resolution": "4" } }
+      ]
+    },
+    {
+      "id": "camera", "group": "Game", "label": "Stair camera smoothing",
+      "defaults": { "Video/stair_smoothing": "2" },
+      "choices": [
+        { "label": "Off", "set": { "Video/stair_smoothing": "0" } },
+        { "label": "Normal", "set": { "Video/stair_smoothing": "1" } },
+        { "label": "Full", "set": { "Video/stair_smoothing": "2" } }
+      ]
+    },
+    {
+      "id": "opening", "group": "Game", "label": "Opening movie",
+      "defaults": { "Game/skip_intro": "0" },
+      "choices": [
+        { "label": "Play", "set": { "Game/skip_intro": "0" } },
+        { "label": "Skip", "set": { "Game/skip_intro": "1" } }
+      ]
+    },
+    {
+      "id": "volume", "group": "Audio", "label": "Master volume",
+      "defaults": { "Audio/volume": "100" },
+      "slider": { "key": "Audio/volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" }
+    }
+  ],
+  "system": {
+    "minimum": { "os": "Windows 10 or 11 x64 with .NET Framework 4.8", "storage": "2 GB free in addition to the disc image" },
+    "notes": "First setup downloads about 293 MB of portable tools. The enhanced renderer needs Direct3D 11 feature level 11."
+  }
+}

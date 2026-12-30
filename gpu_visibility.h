@@ -1,0 +1,111 @@
+#pragma once
+#include "gpu_scene.h"
+#include <algorithm>
+#include <cstdlib>
+
+namespace gpu::visibility {
+
+// P002 draws far to near, then in command-slot order within each depth.
+// Rejected faces belong just before the slot they would have occupied.
+struct DrawOrder {
+    int depth;
+    unsigned slot;
+    bool operator<(const DrawOrder& other) const {
+        return depth!=other.depth ? depth>other.depth : slot<other.slot;
+    }
+};
+
+struct Position { int x,y,z; };
+struct Box {
+    Position lo,hi;
+
+    // Only compact props can hide an actor based on their footprint.
+    bool compact() const {
+        const int w=hi.x-lo.x,h=hi.y-lo.y,d=hi.z-lo.z;
+        return w>=16 && w<=128 && d>=16 && d<=128 && h>=16 && h<=112;
+    }
+
+    // The far corner of a counter can sort behind an actor even when
+    // the entire counter lies between the actor and the camera. Compare
+    // the nearest point of the footprint in the horizontal plane.
+    bool reverse(const Position& feet,const std::array<int,3>& eye,bool faceFirst) const {
+        if(hi.y-lo.y<16 || feet.y<lo.y-32 || feet.y>=hi.y)return false;
+        const int dx=std::clamp(feet.x,lo.x,hi.x)-feet.x;
+        const int dz=std::clamp(feet.z,lo.z,hi.z)-feet.z;
+        const int tx=dx*(eye[0]-feet.x),tz=dz*(eye[2]-feet.z);
+        const int toward=tx+tz;
+        // A building can contain walkable space. Only lift a sprite in
+        // front of it when the actor is outside one complete side and
+        // the camera is farther out on that side. At a corner both axes
+        // must agree. No centre-depth vote can reveal a hidden actor.
+        if(!compact()){
+            if(faceFirst || std::abs(dx)>64 || std::abs(dz)>64)return false;
+            return (dx || dz) && (!dx || tx<0) && (!dz || tz<0);
+        }
+        if(std::abs(dx)>48 || std::abs(dz)>48)return false;
+        return faceFirst ? toward>0 : toward<0;
+    }
+
+    // The game animates individual sections of a platform in integer
+    // world units. Adjacent sections sometimes round one unit apart.
+    bool stackedOn(const Box& lower) const {
+        return lo.y>lower.lo.y && lo.y<=lower.hi.y+1 && hi.y>lo.y && lower.hi.y>lower.lo.y &&
+               lo.x<hi.x && lo.z<hi.z && lo.x==lower.lo.x && hi.x==lower.hi.x &&
+               lo.z==lower.lo.z && hi.z==lower.hi.z;
+    }
+};
+
+// Join only a pair of facing edges. Projected side faces may be mirrored
+// or stored in either winding. Moving both endpoints keeps all scales
+// and intermediate poses on the same line without enlarging the object.
+inline bool joinSides(Quad& lower,const Quad& upper) {
+    auto near=[](Point a,Point b){
+        return std::abs(a.x-b.x)<=1 && a.y>=b.y && a.y-b.y<=2;
+    };
+    for(int i=0;i<4;++i){
+        Point& a=lower.p[i];
+        Point& b=lower.p[(i+1)%4];
+        if(lower.p[(i+3)%4].y<=a.y || lower.p[(i+2)%4].y<=b.y)continue;
+        for(int j=0;j<4;++j){
+            Point c=upper.p[j],d=upper.p[(j+1)%4];
+            if(upper.p[(j+3)%4].y>=c.y || upper.p[(j+2)%4].y>=d.y)continue;
+            if(near(a,d) && near(b,c))std::swap(c,d);
+            if(near(a,c) && near(b,d)){a=c;b=d;return true;}
+        }
+    }
+    return false;
+}
+
+struct Bounds {
+    int l,r,t,b;
+    explicit Bounds(const Quad& q):l(q.p[0].x),r(l),t(q.p[0].y),b(t) {
+        for(auto p:q.p){
+            l=std::min(l,p.x);r=std::max(r,p.x);
+            t=std::min(t,p.y);b=std::max(b,p.y);
+        }
+    }
+    bool coversRim(const Quad& side) const {
+        const auto& [a,s,c,d]=side.p;
+        // A cutout lid extends beyond both ends of the side's upper edge.
+        return a.y>d.y && s.y>c.y && l<std::min(c.x,d.x) && r>std::max(c.x,d.x) &&
+               t<std::min(c.y,d.y) && b>=std::max(c.y,d.y) && b<std::max(a.y,s.y);
+    }
+    bool overlaps(const Bounds& s) const {
+        // Allow for a half step on the intermediate refresh. The GPU
+        // checks actual coverage, including transparent sprite texels.
+        constexpr int step=8;
+        return l<=s.r+step && r>=s.l-step && t<=s.b+step && b>=s.t-step;
+    }
+    bool post(const Quad& q) const {
+        // Two largely vertical sides with a narrow top and bottom.
+        // Use projected shape so a new texture cannot change visibility.
+        const int height=b-t;
+        if(height<48 || height<4*(r-l) || r==l)return false;
+        for(int i=0;i<2;++i){
+            if(std::abs(q.p[i].y-q.p[i+2].y)*4<3*height)return false;
+        }
+        return true;
+    }
+};
+
+} // namespace gpu::visibility

@@ -1,0 +1,37 @@
+DARK SAVIOR   /   PARALLELS
+Custom texture guide
+
+Put PNG files directly in the Textures folder beside DarkSavior.exe.
+Use F1 > Video > Custom textures to choose Off, On or Inspect.
+Off is the default. Both other choices use the GPU. Try 4x for detail.
+
+Finding a filename
+1. Choose Inspect, resume play and press F12 in a 3D scene.
+2. In saves, open textures-N.html beside its display-N.png screenshot.
+3. Click the part you want. Repeated clicks cycle through overlapping
+   shapes. Use Characters or Scenery to narrow the list.
+4. Copy the filename. It identifies one piece of art and the palette
+   entries it uses. Keep the exact lowercase letters and numbers.
+5. Save your own artwork as a PNG with that name. Switch Off and back
+   to On or Inspect to reload the folder. Inspect marks replacements.
+
+Artwork
+- Use the original dimensions or an integer multiple from 2x through 8x.
+  Both axes use the same scale. The maximum side length is 2048 pixels.
+- Draw the source orientation. The renderer mirrors and lights it.
+  Different poses or animated tiles can need different filenames.
+- Use alpha for cutouts. Alpha below 50% is transparent. Colour passes
+  through the game's RGB555 shading and original depth and mesh rules.
+- At 2x or higher, HD characters and HD environments also control
+  smoothing of the corresponding replacements. To keep a file sharp,
+  change the ending from .png to .sharp.png. Keep just one version.
+- A replacement applies wherever the same source and palette appear.
+  Unmatched art stays original. Rotation backgrounds such as the sea,
+  HUD lettering, movies and menus use separate graphics paths.
+
+Limits
+Each PNG can be up to 16 MiB. A pack can have up to 4096 PNG files
+and 128 MiB of decoded pixel data including headers. Missing files,
+bad sizes and unsupported images are skipped. The run log gives a
+count of loaded images. Test packs locally and keep the disc, saves
+and captured game artwork private.

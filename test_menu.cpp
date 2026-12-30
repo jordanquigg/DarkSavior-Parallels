@@ -1,0 +1,743 @@
+// A test-only host. Run the same event loop, renderer and audio stream in a
+// separate executable with a private output folder. No hooks in the player.
+#include <SDL3/SDL.h>
+#include <fstream>
+#include "video.h"
+static bool SDLCALL inspect_frame(SDL_Renderer*);
+#define SDL_RenderPresent inspect_frame
+#define host_wants_frame regular_wants_frame
+#define host_pace regular_pace
+#define host_pad regular_pad
+#include "build/runtime/host.cpp"
+#undef host_pad
+#undef host_pace
+#undef host_wants_frame
+#undef SDL_RenderPresent
+
+constexpr int target = 5020;
+constexpr int titleField = 1920;
+static int step;
+static Uint64 sampleBefore;
+static double sum;
+static int samples;
+
+static void check(bool ok, const char* msg) {
+    if (!ok) sat_fatal("F1 regression at stage %d: %s", step, msg);
+}
+static void key(SDL_Scancode k, bool down=true, bool repeat=false) {
+    SDL_Event e{};
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.scancode = k;
+    e.key.down = down;
+    e.key.repeat=repeat;
+    SDL_PushEvent(&e);
+}
+static void button(SDL_GamepadButton b) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    e.gbutton.button = b;
+    SDL_PushEvent(&e);
+    e.type=SDL_EVENT_GAMEPAD_BUTTON_UP;
+    SDL_PushEvent(&e);
+}
+static void axis(SDL_GamepadAxis a,int value) {
+    SDL_Event e{};
+    e.type=SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    e.gaxis.axis=a;
+    e.gaxis.value=value;
+    SDL_PushEvent(&e);
+}
+static void wheel(float delta) {
+    SDL_Event e{};
+    e.type=SDL_EVENT_MOUSE_WHEEL;
+    e.wheel.y=delta;
+    SDL_PushEvent(&e);
+}
+static void mouse(int x,int y,Uint32 type=SDL_EVENT_MOUSE_BUTTON_DOWN) {
+    SDL_Event e{};
+    e.type=type;
+    e.button.x=panel.rect.x+float(x)*panel.rect.w/panel.width;
+    e.button.y=panel.rect.y+float(y)*panel.rect.h/panel.height();
+    if (type!=SDL_EVENT_MOUSE_MOTION) e.button.button=SDL_BUTTON_LEFT;
+    SDL_PushEvent(&e);
+}
+static void capture_menu(const char* name) {
+    auto file=g_cfg.out + "/" + name + ".png";
+    SDL_Surface* image=SDL_RenderReadPixels(renderer,nullptr);
+    check(image && SDL_SavePNG(image,file.c_str()),"saving screenshot");
+    SDL_DestroySurface(image);
+}
+
+// Feed SDL's actual gamepad state API without touching any physical pad.
+static void check_layout() {
+    using namespace ui::bindings;
+    const auto path=g_cfg.out+"/layout-test.ini";
+    auto verify_choice=[&](const char* config,int expected) {
+        std::ofstream(path) << config;
+        ui::Options initial;
+        initial.load(path);
+        check(initial[ui::ControllerLayout]==expected,"initial layout and legacy migration");
+        check(initial.save(path),"write selected layout");
+        ui::Options reloaded;
+        reloaded.load(path);
+        check(reloaded[ui::ControllerLayout]==expected,"reload selected layout");
+        check(initial.profiles==reloaded.profiles,"reload bindings");
+    };
+    verify_choice("swap_ab=1\n",ui::ModernLayout);
+    verify_choice("xbox_actions=0\n",ui::OriginalLayout);
+    verify_choice("xbox_actions=1\n",ui::ModernLayout);
+    verify_choice("controller_layout=1\nxbox_actions=0\n",ui::ModernLayout);
+    verify_choice("controller_layout=0\n",ui::OriginalLayout);
+    for(int layout:{0,1}){
+        std::ofstream(path)<<"[Game]\nswap_ab=1\ncontroller_layout="<<layout<<"\n";
+        ui::Options migrated;
+        migrated.load(path);
+        check(migrated.layout(ui::Keyboard)==ui::OriginalLayout &&
+              migrated.mapping(ui::Keyboard)[South*2]==SDL_SCANCODE_X &&
+              migrated.mapping(ui::Keyboard)[East*2]==SDL_SCANCODE_Z,"legacy swapped keyboard");
+        check(migrated.mapping(ui::Controller)[South*2]==ui::bindings::button(
+              layout?SDL_GAMEPAD_BUTTON_SOUTH:SDL_GAMEPAD_BUTTON_EAST),"legacy controller swap");
+        check(migrated.save(path),"save migrated");
+        ui::Options restored;
+        restored.load(path);
+        check(migrated.profiles==restored.profiles,"migration only happens once");
+        std::ofstream(path,std::ios::app)<<"key_original_south=90000,0\npad_modern_south=0,-1\n";
+        restored.load(path);
+        check(restored.mapping(ui::Keyboard)==preset(ui::Keyboard,ui::OriginalLayout) &&
+              restored.profiles.maps[ui::Controller][ui::ModernLayout]==preset(ui::Controller,ui::ModernLayout),
+              "bad maps fall back safely");
+    }
+    for (auto [key,value]:{std::pair{"stair_camera=0\n",stair_camera::Off},
+                           std::pair{"stair_camera=1\n",stair_camera::Full},
+                           std::pair{"stair_smoothing=1\nstair_camera=0\n",stair_camera::Normal}}) {
+        std::ofstream(path) << key;
+        ui::Options options;
+        options.load(path);
+        check(options[ui::StairCamera]==value,"stair setting migration");
+    }
+    for(int value=-1;value<=5;++value) {
+        std::ofstream(path)<<"[Video]\ncamera_distance="<<value<<"\n";
+        ui::Options options;
+        options.load(path);
+        const int expected=(value>=1 && value<=4)?value:0;
+        check(options[ui::CameraDistance]==expected && options[ui::Resolution]==int(expected!=0),
+              "distance requires GPU, ignores invalid settings");
+        check(options[ui::MotionRate]==int(expected!=0),"existing GPU settings enable 60 FPS motion");
+        check(options[ui::Transparency]==int(expected!=0),"existing GPU settings enable transparency");
+        check(!options[ui::HDCharacters] && !options[ui::HDEnvironments],"texture filters stay opt-in on upgrade");
+        check(!options[ui::HDDialogue],"existing settings retain the original typeface");
+    }
+    for(int scale:{0,1,2,3,4})for(int characters:{0,1})for(int scenery:{0,1}){
+        std::ofstream(path)<<"[Video]\ninternal_resolution="<<scale<<"\nhd_characters="<<characters
+                           <<"\nhd_environments="<<scenery<<"\n";
+        ui::Options options;
+        options.load(path);
+        check(options[ui::HDCharacters]==characters && options[ui::HDEnvironments]==scenery &&
+              options[ui::Resolution]==(characters || scenery?std::max(2,scale):scale),"independent texture filters");
+    }
+    for(int rate:{0,1}){
+        std::ofstream(path) << "[Video]\ninternal_resolution=4\nmotion_rate=" << rate
+                            << "\ntrue_transparency=" << (1-rate) << "\n";
+        ui::Options options;
+        options.load(path);
+        check(options[ui::MotionRate]==rate && options[ui::Resolution]==4,"explicit motion preference");
+        check(options[ui::Transparency]==1-rate,"explicit transparency preference");
+    }
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
+    SDL_VirtualJoystickDesc desc{};
+    desc.version=sizeof desc;
+    desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes=SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
+    auto id=SDL_AttachVirtualJoystick(&desc);
+    auto previous=g_pad;
+    g_pad=SDL_OpenGamepad(id);
+    check(g_pad!=nullptr,"virtual controller");
+    auto stick=SDL_GetGamepadJoystick(g_pad);
+    auto press=[&](SDL_GamepadButton b, uint16_t expected) {
+        check(SDL_SetJoystickVirtualButton(stick,b,true),"virtual press");
+        SDL_UpdateJoysticks();
+        read_pad();
+        check((g_buttons&(B_A|B_B|B_X|B_Y|actions::tags))==expected,"controller face button routing");
+        SDL_SetJoystickVirtualButton(stick,b,false);
+        SDL_UpdateJoysticks();
+    };
+    check(ui::opt[ui::ControllerLayout]==ui::ModernLayout,"Modern Layout in Controls");
+    press(SDL_GAMEPAD_BUTTON_SOUTH,B_A|actions::jumpTalk);
+    press(SDL_GAMEPAD_BUTTON_WEST,B_Y|actions::slash);
+    press(SDL_GAMEPAD_BUTTON_NORTH,B_X);
+    press(SDL_GAMEPAD_BUTTON_EAST,B_B);
+    ui::opt[ui::ControllerLayout]=ui::OriginalLayout;
+    press(SDL_GAMEPAD_BUTTON_SOUTH,B_A);
+    press(SDL_GAMEPAD_BUTTON_WEST,B_X);
+    ui::opt[ui::ControllerLayout]=ui::ModernLayout;
+    auto& pad=ui::opt.mapping(ui::Controller);
+    auto saved=pad;
+    std::swap(pad[South*2],pad[West*2]);
+    press(SDL_GAMEPAD_BUTTON_WEST,B_A|actions::jumpTalk);
+    press(SDL_GAMEPAD_BUTTON_SOUTH,B_Y|actions::slash);
+    pad[West*2+1]=ui::bindings::axis(SDL_GAMEPAD_AXIS_RIGHTX,false);
+    pad[South*2+1]=ui::bindings::axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,true);
+    pad[CamR*2]=0;
+    SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHTX,-100);
+    SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);
+    SDL_UpdateJoysticks();
+    read_pad();
+    check(!(g_buttons&(B_Y|B_A|actions::tags)),"dead zone");
+    SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHTX,-30000);
+    SDL_UpdateJoysticks();
+    read_pad();
+    check((g_buttons&(B_Y|actions::tags))==(B_Y|actions::slash),"alternate stick binding");
+    SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHTX,0);
+    SDL_SetJoystickVirtualAxis(stick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767);
+    SDL_UpdateJoysticks();
+    read_pad();
+    check((g_buttons&(B_R|B_A|actions::tags))==(B_A|actions::jumpTalk),"remapped trigger");
+    pad=saved;
+    bool keys[SDL_SCANCODE_COUNT]{};
+    auto kb=preset(ui::Keyboard,ui::ModernLayout);
+    keys[SDL_SCANCODE_Z]=true;
+    check(keyboard(kb,ui::ModernLayout,keys,false)==(B_A|actions::jumpTalk),"keyboard Modern jump");
+    keys[SDL_SCANCODE_Z]=false;
+    kb[West*2+1]=SDL_SCANCODE_K;
+    keys[SDL_SCANCODE_K]=true;
+    check(keyboard(kb,ui::ModernLayout,keys,false)==(B_Y|actions::slash),"keyboard alternate slash");
+    keys[SDL_SCANCODE_K]=false;
+    keys[SDL_SCANCODE_RETURN]=true;
+    check(!keyboard(kb,ui::ModernLayout,keys,true),"Alt+Enter stays reserved");
+    SDL_CloseGamepad(g_pad);
+    g_pad=previous;
+    SDL_DetachVirtualJoystick(id);
+    SDL_FlushEvents(SDL_EVENT_GAMEPAD_AXIS_MOTION,SDL_EVENT_GAMEPAD_REMAPPED);
+    sat_note("PASS: Modern and Original, keyboard, virtual buttons, sticks, triggers and legacy migration");
+}
+
+static void confirm_delay(){
+    if(const char* wait=SDL_getenv("DS_TEST_CONFIRM_MS"))SDL_Delay(std::clamp(std::atoi(wait),0,4500));
+}
+
+bool host_wants_frame() {
+    if(sat_vblanks()==titleField && SDL_getenv("DS_TEST_PROFILES")){
+        key(SDL_SCANCODE_F1);
+        return regular_wants_frame();
+    }
+    if (sat_vblanks()<target) return false;
+    if (checkpoint::from_menu) return regular_wants_frame();
+    if (SDL_getenv("DS_TEST_RESTORE")) {
+        if (sat_vblanks()==target+63) { key(SDL_SCANCODE_F6); key(SDL_SCANCODE_F5); }
+        if (sat_vblanks()==target+65 && SDL_getenv("DS_TEST_CANCEL")){
+            key(SDL_SCANCODE_F9);
+            key(SDL_SCANCODE_ESCAPE);
+        }
+        if (SDL_getenv("DS_TEST_BACKUP")) {
+            if (sat_vblanks()==target+66) key(SDL_SCANCODE_F5);
+            if (sat_vblanks()==target+70) key(SDL_SCANCODE_F1);
+        } else if (sat_vblanks()==target+70 || sat_vblanks()==target+71) {
+            if(sat_vblanks()==target+71)confirm_delay();
+            key(SDL_SCANCODE_F9);
+        }
+    }
+    if (sat_vblanks()==target) key(SDL_SCANCODE_F1);
+    return regular_wants_frame();
+}
+void host_pace(uint64_t now) {
+    if (sat_vblanks()<target) return;
+    if (sat_vblanks()==target) g_base=Clock::now()-std::chrono::nanoseconds(now);
+    regular_pace(now);
+}
+uint16_t host_pad() {
+    auto keys=regular_pad();
+    if (sampleBefore && sat_vblanks()>target+1) {
+        sum+=double(SDL_GetTicksNS()-sampleBefore)/1e6;
+        if (++samples==40) sat_note("Mean delay avoided between post-present sampling and pad read: %.2f ms (%d reads)",sum/samples,samples);
+    }
+    return keys;
+}
+static bool SDLCALL inspect_frame(SDL_Renderer* r) {
+    if(sat_vblanks()==titleField && SDL_getenv("DS_TEST_PROFILES")){
+        static int test=0;
+        switch(test++){
+        case 0:
+            check(menuOpen && panel.canSwitch && ui::opt[ui::SaveProfile]==0,"switch at idle title");
+            key(SDL_SCANCODE_END);
+            key(SDL_SCANCODE_UP);
+            button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            break;
+        case 1:
+            check(panel.id()==ui::SaveProfile && ui::opt[ui::SaveProfile]==1,"second profile");
+            key(SDL_SCANCODE_RETURN);
+            break;
+        case 2:{
+            check(panel.mode==ui::Panel::Rename,"rename from Game");
+            SDL_Event e{};
+            e.type=SDL_EVENT_TEXT_INPUT;
+            e.text.text=" Caf\xc3\xa9 / A ";
+            SDL_PushEvent(&e);
+            key(SDL_SCANCODE_F5);
+            key(SDL_SCANCODE_RETURN);
+            break;
+        }
+        case 3:
+            check(panel.mode==ui::Panel::Browse && ui::opt.names[1]==L"Caf\u00e9 / A","unicode name");
+            check(checkpoint::directory()==g_cfg.out+"/profile-2","label did not become a path");
+            capture_menu("profiles");
+            key(SDL_SCANCODE_LEFT);
+            break;
+        case 4:
+            check(checkpoint::directory()==g_cfg.out,"original directory restored");
+            key(SDL_SCANCODE_RIGHT);
+            key(SDL_SCANCODE_F1);
+            break;
+        case 5:
+            check(!menuOpen && checkpoint::directory()==g_cfg.out+"/profile-2","active profile at title");
+            capture_menu("profile-title");
+            break;
+        default:check(false,"title settings did not close");
+        }
+        return SDL_RenderPresent(r);
+    }
+    if (checkpoint::from_menu) {
+        if (resumePrompt) {
+            if(SDL_getenv("DS_TEST_PROFILES"))
+                check(checkpoint::directory()==g_cfg.out+"/profile-2" && ui::opt.names[1]==L"Caf\u00e9 / A",
+                      "correct save bank after load");
+            check(sat_vblanks()==target+63 && checkpoint::slot==2,"loaded at correct field");
+            check(checkpoint::load_backup==bool(SDL_getenv("DS_TEST_BACKUP")),"correct generation");
+            check(stair_camera::level==stair_camera::Normal,"stair preference survives state load");
+            check(ui::opt.mapping(ui::Controller)[3]==ui::bindings::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
+                  ui::opt.mapping(ui::Keyboard)[1]==SDL_SCANCODE_J,"custom bindings survive state load");
+            check(ui::opt[ui::CameraDistance]==(gpu::available()?2:0),"distance survives state load");
+            capture_menu("loaded");
+            key(SDL_SCANCODE_SPACE);
+        }
+        if (sat_vblanks()>=target+68) {
+            capture_menu("continued");
+            key(SDL_SCANCODE_ESCAPE);
+        }
+        return SDL_RenderPresent(r);
+    }
+    if (sat_vblanks() == target) {
+        const auto enter=SDL_SCANCODE_RETURN,down=SDL_SCANCODE_DOWN,right=SDL_SCANCODE_RIGHT;
+        switch (step++) {
+        case 0:
+            check(menuOpen && panel.tab==ui::Game, "open Game");
+            check(g_audio && SDL_AudioStreamDevicePaused(g_audio), "audio pause");
+            capture_menu("game");
+            check(ui::opt[ui::ControllerLayout]==ui::ModernLayout,"Modern Layout by default");
+            check_layout();
+            if(SDL_getenv("DS_TEST_PROFILES")){
+                check(!panel.canSwitch,"profile locked in play");
+                panel.select(ui::Game,ui::SaveProfile);
+                panel.adjust(-1);
+                check(ui::opt[ui::SaveProfile]==1,"locked profile unchanged");
+            }
+            check(ui::opt[ui::StartupStyle]==1,"PC title default");
+            key(SDL_SCANCODE_END);
+            key(SDL_SCANCODE_LEFT);
+            step=101;
+            break;
+        case 101:
+            check(panel.id()==ui::StartupStyle && ui::opt[ui::StartupStyle]==0,"original title option");
+            capture_menu("original-title");
+            mouse(450,93);
+            step=1;
+            break;
+        case 1:
+            check(panel.tab==ui::Controls && panel.device==ui::Keyboard,"keyboard bindings");
+            capture_menu("modern");
+            key(down);key(down);key(enter);key(SDL_SCANCODE_F5);
+            break;
+        case 2:
+            check(panel.mode==ui::Panel::Listening && panel.reserved,"capture absorbs save shortcut");
+            capture_menu("listening");
+            key(SDL_SCANCODE_K);
+            key(enter);key(SDL_SCANCODE_X);
+            break;
+        case 3:
+            check(panel.mode==ui::Panel::Conflict && ui::opt.mapping(ui::Keyboard)[0]==SDL_SCANCODE_K,
+                  "wait for conflict confirmation");
+            capture_menu("conflict");
+            key(SDL_SCANCODE_ESCAPE);
+            key(enter);key(SDL_SCANCODE_X);key(enter);
+            step=31;
+            break;
+        case 31:
+            check(ui::opt.mapping(ui::Keyboard)[0]==SDL_SCANCODE_X &&
+                  ui::opt.mapping(ui::Keyboard)[2]==SDL_SCANCODE_K,"binding swap");
+            key(right);key(enter);key(SDL_SCANCODE_SPACE);
+            break;
+        case 32:
+            check(ui::opt.mapping(ui::Keyboard)[1]==SDL_SCANCODE_SPACE && !panel.preview,"alternate key");
+            key(enter);key(SDL_SCANCODE_DOWN);key(enter);key(SDL_SCANCODE_DOWN,true,true);
+            step=45;
+            break;
+        case 45:
+            check(panel.row==panel.bindingRow && ui::opt.mapping(ui::Keyboard)[1]==SDL_SCANCODE_DOWN,
+                  "a held assignment must not navigate the menu");
+            key(SDL_SCANCODE_DOWN,false);
+            key(SDL_SCANCODE_DELETE);
+            key(SDL_SCANCODE_UP);key(right);
+            step=33;
+            break;
+        case 33:
+            check(ui::opt.layout(ui::Keyboard)==ui::OriginalLayout &&
+                  ui::opt.mapping(ui::Keyboard)[0]==SDL_SCANCODE_Z,"independent Original keyboard");
+            capture_menu("original");
+            key(down);key(enter);key(SDL_SCANCODE_J);
+            key(SDL_SCANCODE_UP);key(right);
+            break;
+        case 34:
+            check(ui::opt.mapping(ui::Keyboard)[0]==SDL_SCANCODE_X && !ui::opt.mapping(ui::Keyboard)[1],
+                  "preset switch preserves edits");
+            mouse(389,panel.bottom()+72);
+            break;
+        case 35:
+            check(panel.armed && ui::opt.mapping(ui::Keyboard)[0]==SDL_SCANCODE_X,"reset asks first");
+            key(enter);key(SDL_SCANCODE_HOME);key(down);key(right);
+            break;
+        case 36:
+            check(ui::opt.mapping(ui::Keyboard)[1]==SDL_SCANCODE_J &&
+                  ui::opt.profiles.maps[ui::Keyboard][ui::ModernLayout]==ui::bindings::preset(ui::Keyboard,ui::ModernLayout),
+                  "reset only selected preset");
+            mouse(484,panel.rowY+20);
+            break;
+        case 37:
+            check(panel.device==ui::Controller && panel.row==panel.deviceRow,"select controller with mouse");
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);button(SDL_GAMEPAD_BUTTON_SOUTH);
+            axis(SDL_GAMEPAD_AXIS_RIGHTX,0);axis(SDL_GAMEPAD_AXIS_RIGHTX,9000);
+            break;
+        case 38:
+            check(panel.mode==ui::Panel::Listening,"ignore axis noise");
+            axis(SDL_GAMEPAD_AXIS_RIGHTX,31000);
+            break;
+        case 39:
+            check(ui::opt.mapping(ui::Controller)[1]==ui::bindings::axis(SDL_GAMEPAD_AXIS_RIGHTX,true),"assign stick");
+            capture_menu("controller");
+            button(SDL_GAMEPAD_BUTTON_WEST);
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            axis(SDL_GAMEPAD_AXIS_LEFTY,0);axis(SDL_GAMEPAD_AXIS_LEFTY,-30000);
+            button(SDL_GAMEPAD_BUTTON_EAST);
+            axis(SDL_GAMEPAD_AXIS_LEFTY,-31000);
+            step=46;
+            break;
+        case 46:
+            check(panel.row==panel.bindingRow && !ui::opt.mapping(ui::Controller)[1],"held stick after cancelled move");
+            axis(SDL_GAMEPAD_AXIS_LEFTY,0);
+            button(SDL_GAMEPAD_BUTTON_SOUTH);button(SDL_GAMEPAD_BUTTON_BACK);
+            step=40;
+            break;
+        case 40:
+            check(menuOpen && panel.mode==ui::Panel::Browse && !ui::opt.mapping(ui::Controller)[1],"clear and cancel");
+            mouse(panel.cellX+panel.cellW+50,panel.listY()+panel.rowH+19);
+            button(SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+            wheel(-100);
+            break;
+        case 41:
+            check(ui::opt.mapping(ui::Controller)[3]==ui::bindings::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
+                  panel.offset==panel.limit() && panel.offset>0,"click to bind and wheel to bottom");
+            capture_menu("scroll");
+            mouse(panel.barX+7,panel.thumbY()+5);
+            mouse(panel.barX+7,panel.listY()+3,SDL_EVENT_MOUSE_MOTION);
+            mouse(panel.barX+7,panel.listY()+3,SDL_EVENT_MOUSE_BUTTON_UP);
+            break;
+        case 42:
+            check(panel.offset==0 && panel.drag==-1,"scrollbar drag to top");
+            key(SDL_SCANCODE_END);key(right);
+            break;
+        case 43:
+            check(panel.offset==panel.limit() && ui::opt[ui::Deadzone]==35,"scrolled dead zone");
+            key(SDL_SCANCODE_PAGEUP);
+            key(SDL_SCANCODE_Q);key(SDL_SCANCODE_Q);
+            step=4;
+            break;
+        case 4:
+            check(panel.tab==ui::Video && !g_cfg.interp,"video ignores retired settings");
+            wheel(-100);wheel(100);key(SDL_SCANCODE_HOME);
+            key(down); key(down); key(right); key(right);
+            break;
+        case 5:
+            check(ui::opt[ui::Filter]==2,"Scale2x");
+            capture_menu("video");
+            key(down);
+            step=44;
+            break;
+        case 44:{
+            int y=panel.listY()+(panel.row-panel.offset)*panel.rowH+22;
+            mouse(366,y);
+            mouse(430,y,SDL_EVENT_MOUSE_MOTION);
+            mouse(430,y,SDL_EVENT_MOUSE_BUTTON_UP);
+            step=6;
+            break;
+        }
+        case 6:
+            check(ui::opt[ui::Lines]==40, "mouse drag");
+            key(down); key(right); key(right); key(SDL_SCANCODE_SPACE);
+            break;
+        case 7:
+            check(panel.preview && ui::opt[ui::Brightness]==110,"preview");
+            capture_menu("preview");
+            key(SDL_SCANCODE_SPACE,false);
+            key(down);
+            break;
+        case 8:
+            check(!panel.preview && panel.id()==ui::StairCamera && stair_camera::level==stair_camera::Full,"stair option after brightness");
+            capture_menu("stairs");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 9:
+            check(stair_camera::level==stair_camera::Off && !g_cfg.interp,"disable stair smoothing");
+            key(right); key(down);
+            break;
+        case 10:
+            check(stair_camera::level==stair_camera::Normal,"normal stair smoothing");
+            check(panel.id()==ui::CameraDistance && !ui::opt[ui::CameraDistance],"distance after stairs");
+            key(right);button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            step=23;
+            break;
+        case 23:
+            check(ui::opt[ui::CameraDistance]==(gpu::available()?2:0),"distance choice and software fallback");
+            check(ui::opt[ui::Resolution]==int(gpu::available()),"distance enables GPU 1x");
+            capture_menu("distance");
+            key(down);
+            break;
+        case 24:
+            check(panel.id()==ui::Sync && panel.row==ui::Sync-ui::Fullscreen,"vertical sync after distance");
+            check(ui::Resolution==ui::Sync+1,"internal resolution follows vertical sync");
+            panel.select(ui::Video,ui::Aspect-ui::Fullscreen);
+            if(SDL_strcmp(SDL_GetRendererName(renderer),"direct3d11")==0){
+                key(SDL_SCANCODE_LEFT); // 32:9
+                key(SDL_SCANCODE_LEFT); // 21:9
+            }
+            key(SDL_SCANCODE_LEFT);
+            for(int i=0;i<ui::Resolution-ui::Aspect;i++)key(down);
+            if(SDL_strcmp(SDL_GetRendererName(renderer),"direct3d11")==0) {
+                key(right);key(right);key(right);
+            }
+            step=22;
+            break;
+        case 22:
+            check(panel.id()==ui::Resolution,"resolution row");
+            if(SDL_strcmp(SDL_GetRendererName(renderer),"direct3d11")==0){
+                check(ui::opt[ui::Aspect]==5 && ui::opt[ui::Resolution]==4 && gpu::available(),"4x widescreen selection");
+                sat_note("PASS: GPU 4x widescreen from F1");
+            } else {
+                check(ui::opt[ui::Aspect]==2 && ui::opt[ui::Resolution]==0,"native fallback");
+                sat_note("PASS: no D3D11, native fallback");
+            }
+            key(down);
+            step=25;
+            break;
+        case 25:
+            check(panel.id()==ui::MotionRate,"motion after resolution");
+            key(right);
+            break;
+        case 26:
+            check(ui::opt[ui::MotionRate]==int(gpu::available()),"60 FPS choice or software fallback");
+            capture_menu("effects");
+            key(down);
+            break;
+        case 27:
+            check(panel.id()==ui::Transparency,"true transparency after motion");
+            key(right);
+            break;
+        case 28:
+            check(ui::opt[ui::Transparency]==int(gpu::available()),"true transparency and software fallback");
+            capture_menu("transparency");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 29:
+            check(!ui::opt[ui::Transparency],"original mesh selection");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 30:
+            check(ui::opt[ui::Transparency]==int(gpu::available()),"gamepad transparency toggle");
+            key(down);
+            step=47;
+            break;
+        case 47:
+            check(panel.id()==ui::HDCharacters && !ui::opt[ui::HDCharacters],"characters after transparency");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 48:
+            check(ui::opt[ui::HDCharacters]==int(gpu::available()),"character toggle and software fallback");
+            capture_menu("characters");
+            key(right);
+            break;
+        case 49:
+            check(!ui::opt[ui::HDCharacters],"disable character upscale");
+            key(down);
+            break;
+        case 50:
+            check(panel.id()==ui::HDEnvironments && !ui::opt[ui::HDEnvironments],"environment row");
+            key(right);
+            break;
+        case 51:
+            check(ui::opt[ui::HDEnvironments]==int(gpu::available()) && !ui::opt[ui::HDCharacters],
+                  "environment toggle without characters or native fallback");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            key(SDL_SCANCODE_UP);key(right);key(down);
+            break;
+        case 52:
+            check(ui::opt[ui::HDCharacters]==int(gpu::available()) && !ui::opt[ui::HDEnvironments],
+                  "character toggle without environment");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 53:
+            check(ui::opt[ui::HDCharacters]==int(gpu::available()) &&
+                  ui::opt[ui::HDEnvironments]==int(gpu::available()),"both texture filters together");
+            capture_menu("environments");
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            break;
+        case 54:
+            check(panel.id()==ui::HDDialogue && !ui::opt[ui::HDDialogue],"dialogue font row");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 55:
+            check(ui::opt[ui::HDDialogue] && ui::opt[ui::Resolution]==(gpu::available()?4:0),
+                  "dialogue font works independently of internal resolution");
+            capture_menu("dialogue");
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            break;
+        case 56:
+            check(panel.id()==ui::Crossings && world_view::connected,"connected scenery row");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 57:
+            check(!ui::opt[ui::Crossings] && !world_view::connected,"original map transitions");
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            break;
+        case 58:
+            check(panel.id()==ui::DepthFix && world_view::fixDepth,"depth fixes row");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            break;
+        case 59:
+            check(!world_view::fixDepth && panel.id()==ui::ContinuousWater && world_view::continuousWater,"independent water row");
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 60:
+            check(!world_view::continuousWater,"original swamp water");
+            key(down);
+            break;
+        case 61:
+            check(panel.id()==ui::Colour && ui::opt[ui::Colour]==0,"original colours");
+            button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            break;
+        case 62:
+            check(ui::opt[ui::Colour]==4,"soft colour preset");
+            capture_menu("colours");
+            key(down);
+            key(SDL_SCANCODE_LEFT);
+            break;
+        case 63:
+            check(panel.id()==ui::Textures && ui::opt[ui::Textures]==(gpu::available()?2:0),
+                  "texture inspection via keyboard");
+            capture_menu("textures");
+            if(ui::opt[ui::Textures])button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            break;
+        case 64:
+            check(!ui::opt[ui::Textures],"original textures via controller");
+            key(down);
+            key(right);
+            break;
+        case 65:
+            check(panel.id()==ui::Backgrounds && !ui::opt[ui::Backgrounds],"original background sampling");
+            mouse(328,93);
+            step=11;
+            break;
+        case 11:
+            check(panel.tab==ui::Audio && !g_cfg.interp,"mouse tab");
+            button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            button(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            break;
+        case 12:
+            check(ui::opt[ui::Master]==90 && std::abs(SDL_GetAudioStreamGain(g_audio)-.9f)<.001f, "volume");
+            capture_menu("audio");
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN); button(SDL_GAMEPAD_BUTTON_SOUTH);
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN); button(SDL_GAMEPAD_BUTTON_SOUTH);
+            break;
+        case 13:
+            check(ui::opt[ui::Channels] && !SDL_GetAudioStreamGain(g_audio),"mono and mute");
+            mouse(384,panel.bottom()+73);
+            break;
+        case 14:
+            check(panel.armed && ui::opt[ui::Mute], "confirm reset before changing values");
+            key(enter); key(SDL_SCANCODE_UP); key(SDL_SCANCODE_LEFT);
+            button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+            break;
+        case 15:
+            check(panel.tab==ui::Video && !ui::opt[ui::Mute] && !ui::opt[ui::Channels] && ui::opt[ui::Master]==100,"reset tab");
+            button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+            button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+            button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+            break;
+        case 16:
+            check(panel.tab==ui::States && panel.card==0,"open save tab");
+            capture_menu("slots");
+            if (SDL_getenv("DS_TEST_SEEDED")) {
+                for (auto& slot:panel.slots)
+                    check(slot[0].ready() && !slot[0].pixels.empty() && !slot[0].time.empty(),"legacy thumbnail");
+            } else check(!panel.available(0,ui::Panel::Load),"empty slot");
+            mouse(108,panel.actionY+panel.actionH+14);
+            break;
+        case 17:
+            if (panel.armed) key(enter);
+            break;
+        case 18:
+            check(panel.slots[0][0].ready() && !panel.slots[0][0].pixels.empty(),"new thumbnail");
+            key(enter);
+            break;
+        case 19:
+            check(panel.armed,"save requires confirmation");
+            capture_menu("confirm");
+            key(SDL_SCANCODE_ESCAPE);
+            key(enter); key(enter);
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            break;
+        case 20:
+            check(panel.row==ui::Panel::Backup && panel.slots[0][1].ready() && !panel.slots[0][1].pixels.empty(),"backup available");
+            capture_menu("backup");
+            key(SDL_SCANCODE_ESCAPE);
+            break;
+        case 21: {
+            check(!menuOpen && !SDL_AudioStreamDevicePaused(g_audio),"resume");
+            ui::Options saved;
+            saved.load(configPath);
+            check(saved.values==ui::opt.values && saved.profiles==ui::opt.profiles &&
+                  saved[ui::Filter]==2 && saved[ui::StairCamera]==stair_camera::Normal,"persistence");
+            check(saved[ui::Resolution]==(gpu::available()?4:0),"persistent GPU settings");
+            check(saved[ui::HDCharacters]==int(gpu::available()),"persistent character upscale");
+            check(saved[ui::HDEnvironments]==int(gpu::available()),"persistent environment upscale");
+            check(saved[ui::HDDialogue],"persistent dialogue font");
+            check(saved[ui::Colour]==4,"persistent colour preset");
+            check(!saved[ui::Crossings] && !saved[ui::DepthFix] && !saved[ui::ContinuousWater],
+                  "persistent map rendering preferences");
+            check(saved[ui::CameraDistance]==(gpu::available()?2:0),"persistent distance");
+            check(saved.mapping(ui::Controller)[3]==ui::bindings::button(SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
+                  saved.mapping(ui::Keyboard)[1]==SDL_SCANCODE_J,"both devices retained custom bindings");
+            capture_menu("resumed");
+            sat_note("PASS: F1, keyboard, mouse, gamepad, audio, pause, effects, stair levels, tab reset and reload");
+            break;
+        }
+        default: check(false,"pause loop failed to exit");
+        }
+    }
+    if (sat_vblanks()==target+70 && menuOpen && SDL_getenv("DS_TEST_BACKUP") && !restoring) {
+        check(panel.tab==ui::States && panel.card==1,"follow F6 on menu reopen");
+        if (panel.row==ui::Panel::Load) {
+            check(panel.slots[1][1].ready(),"F5 backup");
+            button(SDL_GAMEPAD_BUTTON_DPAD_DOWN); button(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+        } else {
+            check(panel.armed && panel.row==ui::Panel::Backup,"confirm backup");
+            capture_menu("previous");
+            confirm_delay();
+            button(SDL_GAMEPAD_BUTTON_SOUTH);
+        }
+    }
+    bool ok=SDL_RenderPresent(r);
+    sampleBefore=SDL_GetTicksNS();
+    return ok;
+}
