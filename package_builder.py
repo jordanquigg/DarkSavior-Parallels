@@ -7,20 +7,31 @@ import subprocess
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-FILES = """
-README.md docs/parallels.svg CONTRIBUTING.md GUIDE.md ROADMAP.md Controls.txt TexturePacks.txt
-Build.cmd .gitignore .gitattributes setup_tools.py bundle_tools.py build_port.py portable.py
-builder/Parallels.cs builder/Window.cs recomplauncher.json LICENSE START-HERE.txt verify_builder.py
-translate.py fixture_lights.py compile_pc.py decoder.py runtime_port.py verify.py package_builder.py
-launcher.cpp dispatch.cpp display.inc fallback.cpp decompiled.cpp test_expand.cpp
-settings.h settings.cpp settings_draw.cpp startup.inc bindings.h bindings.cpp menu_host.inc checkpoint.h checkpoint.cpp
-snapshot.h state_devices.py resume.h resume.cpp resume_machine.inc test_resume.cpp m68k_data.c
+# Only files read by the offline build, its mandatory checks or the player
+# installer belong in the embedded worker. Its bytes determine the rebuild key.
+WORKER = """
+portable.py setup_tools.py bundle_tools.py build_port.py translate.py fixture_lights.py
+compile_pc.py decoder.py runtime_port.py state_devices.py verify.py build_shaders.cpp
+launcher.cpp dispatch.cpp display.inc fallback.cpp decompiled.cpp m68k_data.c
+settings.h settings.cpp settings_draw.cpp startup.inc bindings.h bindings.cpp menu_host.inc
+checkpoint.h checkpoint.cpp snapshot.h resume.h resume.cpp resume_machine.inc
 actions.cpp actions.h stair_camera.cpp stair_camera.h
-gpu_crossing.inc gpu_lights.inc gpu_held.inc verify_maps.py verify_depth.py verify_wide.py verify_textures.py build_shaders.cpp colour.h texture_pack.h texture_guide.inc
-dialogue.cpp dialogue.h dialogue_glyphs.inc generate_font.py licenses/MFB-Oldstyle.txt
-gpu.h gpu.cpp hd2d.h hd2d_shader.inc gpu_shader.inc gpu_scene.h gpu_scene.cpp gpu_visibility.h gpu_layers.inc world_view.h test_gpu.cpp verify_gpu.py
-test_menu.cpp test_raster.cpp verify_menu.py verify_startup.py verify_checkpoints.py verify_actions.py verify_stairs.py
-licenses/saturnkit.txt licenses/saturn-recomp.txt licenses/llvm-mingw.txt licenses/mingw-w64.txt
+gpu.h gpu.cpp gpu_crossing.inc gpu_lights.inc gpu_held.inc gpu_layers.inc world_view.h
+gpu_scene.h gpu_scene.cpp gpu_visibility.h hd2d.h hd2d_shader.inc gpu_shader.inc colour.h
+texture_pack.h texture_guide.inc dialogue.cpp dialogue.h dialogue_glyphs.inc
+test_expand.cpp test_raster.cpp test_resume.cpp
+Controls.txt TexturePacks.txt licenses/MFB-Oldstyle.txt licenses/saturn-recomp.txt
+""".split()
+
+# Keep the source archive reproducible without embedding development tools
+# or duplicating notices already supplied by the pinned saturnkit archive.
+FILES = WORKER + """
+.gitattributes .gitignore README.md docs/parallels.svg CONTRIBUTING.md GUIDE.md
+Build.cmd generate_font.py package_builder.py builder/Parallels.cs builder/Window.cs
+recomplauncher.json START-HERE.txt LICENSE licenses/saturnkit.txt licenses/llvm-mingw.txt licenses/mingw-w64.txt
+test_gpu.cpp test_menu.cpp verify_builder.py verify_actions.py verify_checkpoints.py
+verify_depth.py verify_gpu.py verify_maps.py verify_menu.py verify_stairs.py
+verify_startup.py verify_textures.py verify_wide.py
 """.split()
 
 
@@ -51,11 +62,7 @@ def package():
 
 
 def worker_sources():
-    for name in sorted(FILES):
-        if name.endswith((".py", ".h", ".cpp", ".c", ".inc", ".txt")) and not (
-                name.startswith("verify_") or name in ("START-HERE.txt", "package_builder.py", "generate_font.py",
-                                                        "licenses/llvm-mingw.txt", "licenses/mingw-w64.txt")):
-            yield name
+    return sorted(WORKER)
 
 
 def build_windows(directory, root=None):

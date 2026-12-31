@@ -4,7 +4,6 @@
   <strong><a href="https://github.com/jordanquigg/DarkSavior-Parallels/releases">Download the Windows builder</a></strong>
   &nbsp; ◆ &nbsp; <a href="GUIDE.md">Player guide</a>
   &nbsp; ◆ &nbsp; <a href="Controls.txt">Controls</a>
-  &nbsp; ◆ &nbsp; <a href="ROADMAP.md">Progress</a>
   &nbsp; ◆ &nbsp; <a href="CONTRIBUTING.md">Source guide</a>
 </p>
 
@@ -12,7 +11,7 @@
 
 **Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
 
-> **[Download Preview 15 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.15)** for HD-2D lighting, in-window state loads, Undo load and offline setup. The builder includes the tools needed to compile the player.
+> **[Download Preview 16 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.16)**. Widescreen and ultrawide now preserve the original 4:3 proportions and draw more scenery on each side. Existing players should run the new builder once to apply the update.
 
 ## Play on Windows
 
@@ -38,7 +37,7 @@ The builder checks the image locally. European and Japanese releases, CHD files 
 
 ## Features
 
-- **Widescreen and ultrawide.** Render 3D scenery up to 4× at 16:9, 21:9 or 32:9. Dialogue and the HUD stay centred. Adjust camera distance and soften stair movement while keeping jumps responsive.
+- **Widescreen and ultrawide.** Render 3D scenery up to 4× at 16:9, 21:9 or 32:9. Dialogue and the HUD stay centred. Adjust camera distance separately and soften stair movement while keeping jumps responsive.
 - **[60 FPS motion](GUIDE.md#60-fps-motion).** Draw an intermediate pose for compatible scenes. Movement, combat, timers and sprite animation keep the game’s own timing.
 - **[HD-2D](GUIDE.md#hd-2d).** Choose Off, Light, Full or Custom. Soften shadows under characters, light the walls around torches and neon signs, or gently blur distant scenery in any 3D scene. Hold **Space** or **Y** in Video and tap left or right to compare the same frame.
 - **[Artwork and text](GUIDE.md#hd-dialogue-font).** Blend checkerboard transparency, switch on the optional HD dialogue font or load a [texture pack](TexturePacks.txt). **Shift+F12** creates a local guide to replacement filenames.
@@ -96,7 +95,7 @@ See the [source guide](CONTRIBUTING.md) for a map of the code, dependency pins a
 
 The Windows ZIP contains an [Easy Setup profile](recomplauncher.json). Select your **US .cue** with both tracks beside it, run setup and choose **Play**. Keep the original files in place. A data-only image leaves out the CD audio track. The launcher has 14 settings. Press **F1** in the game for the full set of options.
 
-The launcher keeps its own installation in `recompdata`. The profile lists the five in-game save banks and `PC/settings.ini` for backup. Save states stay local. The [standalone builder](#play-on-windows) works independently of catalogue approval.
+The launcher keeps its own installation in `recompdata`. The profile lists the five in-game save banks and `PC/settings.ini` for backup. Save states stay local. You can also use the [standalone builder](#play-on-windows).
 
 ## Report a problem
 

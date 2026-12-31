@@ -11,7 +11,7 @@ import zlib
 
 import compile_pc
 from verify import HOME, require
-from verify_gpu import rows
+from verify_gpu import WIDE, rows
 
 
 def swatch(w,h):
@@ -57,7 +57,7 @@ def check(root,exe,source):
         return out
 
     def frame(out,prefix="gpu",n=1979):
-        return rows(out/f"{prefix}-{n}.png",1712,960)
+        return rows(out/f"{prefix}-{n}.png",4*WIDE,960)
 
     base=run("original",0,capture=False)
     require((base/"display-1979.png").exists() and not (base/"textures-1979.html").exists(),
@@ -67,9 +67,9 @@ def check(root,exe,source):
     seen=guide(clean,1979)
     require(guide(run("no-pack",0),1979)==seen,"Shift+F12 should work without a pack")
     actors=[s for s in seen if s[0].startswith("actor-")]
-    stand=next(s for s in actors if s[3]<856<s[5] and s[4]>150)
+    stand=next(s for s in actors if s[3]<2*WIDE<s[5] and s[4]>150)
     flip=next(s for s in actors if s[1]==1 and s[8]>80)
-    floor=next(s for s in seen if s[0].startswith("world-48x48-") and s[3:5]==[862,690])
+    floor=next(s for s in seen if s[0].startswith("world-48x48-") and s[3:5]==[2*WIDE+6,690])
     def generate(surface,sharp=False):
         w,h=map(int,surface[0].split("-")[1].split("x"))
         path=pack/(surface[0]+(".sharp" if sharp else "")+".png")

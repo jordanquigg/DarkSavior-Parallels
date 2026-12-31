@@ -5,7 +5,15 @@
 #include <functional>
 
 namespace gpu {
-constexpr int standardMargin=38, maxMargin=252, maxWidth=352+2*maxMargin, height=240;
+// The 352x240 scene fills a 4:3 display. One unit of display aspect
+// therefore covers 264 Saturn columns. Keep the centre on the same mesh
+// phase and round outwards so the compositor can trim fractional edges.
+constexpr int height=240, columnsPerAspect=352*3/4;
+constexpr int wideMargin(int w,int h){
+    return 2*((w*columnsPerAspect+4*h-1)/(4*h)-352/4);
+}
+constexpr int standardMargin=wideMargin(16,9), maxMargin=wideMargin(32,9);
+constexpr int maxWidth=352+2*maxMargin;
 inline int captureMargin=standardMargin;
 inline bool smoothPlanes=true;
 constexpr unsigned extraFace=1u<<16;

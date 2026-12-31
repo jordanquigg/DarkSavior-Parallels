@@ -89,8 +89,9 @@ F1 or Resume saves settings. Vertical sync starts off for low lag.
 
 F1 > Video > Aspect ratio > Widescreen 16:9
 F1 > Video > Internal resolution > GPU 4x
-The widescreen game view runs at 1712 x 960 before display scaling.
-Ultrawide 21:9 and 32:9 reveal more of the world on wider monitors.
+Widescreen preserves 4:3 proportions and draws more scenery on each side.
+GPU 4x renders 1888 x 960 before fitting the picture to a 16:9 screen.
+Ultrawide 21:9 and 32:9 extend the same view on wider monitors.
 The HUD and dialogue stay in the centre. Resume play after changing
 the aspect ratio to collect any newly visible scenery.
 GPU 1x through 4x require Direct3D 11. Try GPU 2x on slower hardware.

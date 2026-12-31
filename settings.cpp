@@ -19,7 +19,7 @@ const Item items[Count] = {
         Choices, 0, 1, {L"Original", L"Parallels"}},
     {"fullscreen", L"Display mode", L"Switch with F11 or Alt + Enter. Drag a window edge to resize.", 0,
         Choices, 0, 1, {L"Windowed", L"Fullscreen"}},
-    {"aspect", L"Aspect ratio", L"Widescreen extends 3D scenes. Movies keep their original framing.", 0,
+    {"aspect", L"Aspect ratio", L"Widescreen keeps 4:3 proportions and shows more on each side.", 0,
         Choices, 0, 7, {L"Original NTSC", L"4:3", L"Square pixels", L"Integer scale", L"Stretch", L"Widescreen 16:9",
             L"Ultrawide 21:9", L"Ultrawide 32:9"}},
     {"filter", L"Pixel filter", L"Scale2x smooths pixel edges while keeping solid colours crisp.", 0,

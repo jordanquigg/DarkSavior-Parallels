@@ -308,7 +308,7 @@ def write_report(root, results, counts, groups):
         kinds = Counter(f["kind"] for f in room["flags"])
         tags = "".join(f"<span>{LABELS[k]} &times; {n}</span>" for k, n in kinds.items())
         cards.append(f"""<article data-kinds="{' '.join(kinds)}">
-        <a href="{image}"><img loading="lazy" width="428" height="240" src="{image}"
+        <a href="{image}"><img loading="lazy" width="432" height="243" src="{image}"
          alt="Room {room['room']}"></a>
         <h2>Room {room['room']} &middot; Bank {room['bank']:02X}</h2>{tags}</article>""")
     buttons = "".join(f'<button data-kind="{k}">{label} ({groups[k]})</button>'
@@ -348,7 +348,7 @@ def write_report(root, results, counts, groups):
 
 def check_grilles(directory):
     """Two gate variants, with the camera looking at both sides of the bars."""
-    from verify_gpu import require, rows
+    from verify_gpu import require, rows, WIDE
     visits = list(csv.reader((directory / "visits.csv").read_text().splitlines()))
     checked = set()
     for entry in visits:
@@ -356,10 +356,10 @@ def check_grilles(directory):
         if room not in (248, 251) or not ok:
             continue
         require((x, y) == (1056, 496), f"Unexpected gate position in room {room}")
-        frame = rows(directory / f"map-{field}.png", 428, 240)
+        frame = rows(directory / f"map-{field}.png", WIDE, 240)
         # The gate lies on Z=1200. At the near position a single bar used
         # to bisect the head. On the far side the lit bars must still win.
-        line = [row[214*3:215*3] for row in frame[80:91]]
+        line = [row[(WIDE//2)*3:(WIDE//2+1)*3] for row in frame[80:91]]
         if z == 1232:
             require(any(r > 200 and g > 120 and b < 120 for r, g, b in line),
                     f"Gate crosses the foreground sprite in room {room}")
@@ -373,7 +373,7 @@ def check_grilles(directory):
 
 def check_frames(directory):
     """A multi-part lock must stay behind the actor on the walkable side."""
-    from verify_gpu import require, rows
+    from verify_gpu import require, rows, WIDE
     checked = set()
     for entry in csv.reader((directory / "visits.csv").read_text().splitlines()):
         room, field, ok, *_, x, y, z = map(int, entry)
@@ -383,8 +383,8 @@ def check_frames(directory):
         require(not flags, f"Framed gate cuts into the player in room {room} at Z={z}")
         # Check real pixels too. At the threshold a gold lock used to cover
         # the chest. With the lock behind him the grey armour stays visible.
-        frame = rows(directory / f"map-{field}.png", 428, 240)
-        armour = [row[u*3:u*3+3] for row in frame[93:116] for u in range(204, 215)]
+        frame = rows(directory / f"map-{field}.png", WIDE, 240)
+        armour = [row[u*3:u*3+3] for row in frame[93:116] for u in range(WIDE//2-10, WIDE//2+1)]
         gold = sum(r > 80 and g > 55 and r > b + 70 and g > b + 46 and r > g for r, g, b in armour)
         require(gold < 50 and sum(g > 30 and b > 30 for r, g, b in armour) > 100,
                 f"Framed gate covers the player's armour in room {room}")

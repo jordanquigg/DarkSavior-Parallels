@@ -10,7 +10,7 @@ import tempfile
 
 import compile_pc
 from verify import HOME, require
-from verify_gpu import rows
+from verify_gpu import WIDE, WIDTHS, rows
 
 FIELDS = dict(port=1979, bridge=1943, street=35381, gate=22716, arch=55023, log=59712,
               crossing=69492, basin=45536, bed=52742, edges=164926, crew=3082)
@@ -56,21 +56,22 @@ def check(root,exe,states,actions=None):
     def centre(room):
         n=FIELDS[room]
         original=None
-        for a,w in ((5,428),(6,560),(7,856)):
+        for a,w in WIDTHS.items():
             out=render(f"{room}-{a}",room,a)
             frame=rows(out/f"gpu-{n}.png",w,240)
-            off=(w-428)*3//2
-            core=[line[off:off+428*3] for line in frame]
+            off=(w-WIDE)*3//2
+            core=[line[off:off+WIDE*3] for line in frame]
             native=(out/f"shot-{n}.png").read_bytes()
             if original is None:
                 original=(core,native)
             require((core,native)==original,f"Viewport changed original scene at {room}/{w}")
         if room in ("street","crew"):
             blank=render(f"{room}-no-hud",room,hide=True)
-            hidden=rows(blank/f"gpu-{n}.png",856,240)
+            hidden=rows(blank/f"gpu-{n}.png",WIDTHS[7],240)
             require(hidden!=frame,f"Missing HUD test at {room}")
+            end=(WIDTHS[7]-352)*3//2
             for a,b in zip(hidden,frame):
-                require(a[:756]==b[:756] and a[-756:]==b[-756:],f"Wrapping HUD at {room}")
+                require(a[:end]==b[:end] and a[-end:]==b[-end:],f"Wrapping HUD at {room}")
 
     rooms=[r for r in FIELDS if r!="edges" and (r!="crew" or actions)]
     with ThreadPoolExecutor(2) as pool:
@@ -78,20 +79,39 @@ def check(root,exe,states,actions=None):
     print(f"PASS. Unchanged centres in {len(rooms)} scenes at 16:9, 21:9 and 32:9. HUD bounds verified.",flush=True)
     if actions:
         out=render("font","crew",hd=True)
-        modern,original,restored=[rows(out/f"{prefix}-3082.png",3424,960) for prefix in ("text","toggle","return")]
+        modern,original,restored=[rows(out/f"{prefix}-3082.png",4*WIDTHS[7],960) for prefix in ("text","toggle","return")]
         require(modern==restored and modern!=original,"Dialogue switch")
+        end=(WIDTHS[7]-352)*3*2
         changes=[y for y,(a,b) in enumerate(zip(modern,original)) if a!=b]
         require(changes[0]>=592 and changes[-1]<880 and
-                all(a[:3024]==b[:3024] and a[-3024:]==b[-3024:] for a,b in zip(modern,original)),
+                all(a[:end]==b[:end] and a[-end:]==b[-end:] for a,b in zip(modern,original)),
                 "HD font escaped the centre panel")
         print("PASS. Native and HD dialogue on the ship.",flush=True)
 
+    # Compare the actual SDL output as well as the enlarged GPU buffers.
+    # At 1080p the 4:3 region must occupy exactly 1440 screen pixels.
+    for scale in (1,4):
+        def presented(aspect,width):
+            out=render(f"shape-{scale}-{aspect}","street",aspect,scale,screen=f"{width}x1080")
+            frame=rows(out/f"original-{FIELDS['street']}.png",width,1080)
+            edge=(width-1440)*3//2
+            centre=[r[edge:-edge] for r in frame]
+            for side in (slice(None,edge),slice(-edge,None)):
+                visible=sum(any(r[side]) for r in frame)
+                require((visible==0 if aspect==1 else visible>500),f"Side coverage at {aspect}/{scale}")
+            return centre
+        core=presented(1,1920)
+        for aspect,width in ((5,1920),(6,2560),(7,3840)):
+            wide=presented(aspect,width)
+            require(core==wide,f"Changed 4:3 proportions or HUD at {aspect}/{scale}")
+    print("PASS. Original 4:3 display proportions at 1x and 4x with new scenery on both sides.",flush=True)
+
     out=render("monitor",aspect=6,screen="1720x720")
-    rows(out/"gpu-1979.png",572,240)
+    rows(out/"gpu-1979.png",632,240)
     view=rows(out/"original-1979.png",1720,720)
     require(all(all(any(line[x:x+3]) for line in view) for x in (0,5157)),"21:9 monitor margins")
     out=render("dense","edges",scale=4)
-    rows(out/"gpu-164926.png",3424,960)
+    rows(out/"gpu-164926.png",4*WIDTHS[7],960)
     require(all(line.split(",")[1]=="1" for line in (out/"cost.csv").read_text().splitlines()
                 if int(line.split(",")[0])>=164900),"32:9 dense capture dropped a frame")
     print("PASS. 3440:1440 display ratio and dense 32:9 GPU 4x.",flush=True)
@@ -100,7 +120,7 @@ def check(root,exe,states,actions=None):
         for tone in range(5):
             if gpu:
                 out=render(f"gpu-{tone}",colour=tone)
-                image=rows(out/"gpu-1979.png",856,240)
+                image=rows(out/"gpu-1979.png",WIDTHS[7],240)
             else:
                 out=render(f"software-{tone}",aspect=2,scale=0,colour=tone,screen="704x480")
                 image=rows(out/"original-1979.png",704,480)

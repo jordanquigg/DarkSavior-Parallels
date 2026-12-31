@@ -41,6 +41,10 @@ def inspect(archive, schema=None):
         # The single embedded resource is itself a ZIP. Check the exact sources
         # carried inside the release rather than trusting the adjacent files.
         with ZipFile(io.BytesIO(exe)) as payload:
+            require(not any(n.startswith("verify_") or n in {"test_gpu.cpp", "test_menu.cpp", "generate_font.py"}
+                            for n in payload.namelist()), "Developer-only files in player compiler")
+            require({"verify.py", "test_expand.cpp", "test_raster.cpp", "test_resume.cpp"} <= set(payload.namelist()),
+                    "Missing mandatory build checks")
             require(payload.namelist() == list(worker_sources()) and payload.testzip() is None, "Unexpected resources")
             for name in payload.namelist():
                 require(payload.read(name) == (ROOT / name).read_text(encoding="utf-8").encode(), f"Stale input {name}")

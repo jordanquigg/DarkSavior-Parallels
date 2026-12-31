@@ -309,7 +309,7 @@ def check_effects(root,exe,state,workers):
 
 
 def check_scenes(root,exe,states):
-    from verify_gpu import rows,require
+    from verify_gpu import WIDE, fixture_rows, rows, require
     # These are literal snapshots. No user progress is modified. Only the
     # controlled walkway view uses the private room-entry hook.
     for gait,button,cap in (("walk","",5),("run","+C",6),("jump","+B",0)):
@@ -338,11 +338,11 @@ def check_scenes(root,exe,states):
 
     out=test_scene(root,exe,states/"floor.dss","grass",[142684,142702,142710],"142692:UP,142712:")
     for f in (142684,142702,142710):
-        image=rows(out/f"gpu-{f}.png",1712,960)
+        image=rows(out/f"gpu-{f}.png",4*WIDE,960)
         blue=sum(row[i+2]>max(row[i],row[i+1]) for row in image[621:] for i in range(0,len(row),3))
         require(blue==0,f"{blue} background samples between hillside panels at {f}")
     out=test_scene(root,exe,states/"crossing.dss","walkway",[69740],route=[(69488,71,881,1704,542)])
-    image=rows(out/"gpu-69740.png",1712,960)
+    image=fixture_rows(out/"gpu-69740.png",4)
     require(any(image[320]) and any(image[550]),"Walkway capture was blank")
     require(not any(image[round(434-(x-994)*31/67)+dy][3*x:3*x+3]==bytes((0,48,96))
                     for x in range(995,1160) for dy in (-1,0,1)),"Rear edge shows through the ramp")
@@ -355,7 +355,7 @@ def check_scenes(root,exe,states):
         require(all(n in planes and planes[n][4] for n in range(164900,165016)),
                 f"{name} dropped a 4x frame to the native viewport")
         require(any(r[3] for r in planes.values())==(post==2),f"Wrong motion mode in {name}")
-        image=rows(out/"gpu-164926.png",1712*post,960*post)
+        image=rows(out/"gpu-164926.png",4*WIDE*post,960*post)
         require(all(sum(sum(row[side]) for row in image)>100000
                     for side in (slice(300*post),slice(-300*post,None))),
                 f"Empty side margins in {name}")
@@ -384,8 +384,8 @@ def check_water(camera,n,kind):
 
 def sweep(root,exe,state,maps,workers,aspect=5,motion=False):
     """Walk real exit triggers from controlled approaches. Report direction separately."""
-    from verify_gpu import require,rows
-    width={5:428,6:560,7:856}[aspect]
+    from verify_gpu import WIDE, WIDTHS, require, rows
+    width=WIDTHS[aspect]
     def test(link):
         axis,address,p,q=link
         if address==0x2343e: # approach from the open side
@@ -419,7 +419,7 @@ def sweep(root,exe,state,maps,workers,aspect=5,motion=False):
         if address in (0x2238c,0x223a4,0x223b0):
             n=69756 if address==0x223a4 else 69746
             image=rows(out/f"gpu-{n}.png",width,240)
-            left=166+(width-428)//2
+            left=width//2-48
             wood=sum(row[x]>row[x+1]>row[x+2]
                      for row in image[146:152] for x in range(left*3,(left+10)*3,3))
             require(wood>=45,f"Gap at the platform handoff {address:x}, field {n}")
@@ -455,7 +455,7 @@ def sweep(root,exe,state,maps,workers,aspect=5,motion=False):
                                 for i in (14,15,16,17)),f"Missed water midpoint at {address:x}/{n}")
             for n in samples:
                 with (second/f"gpu-{n}.png").open("rb") as f:
-                    require(struct.unpack_from(">II",f.read(24),16)==(1712,960),f"4x frame at {address:x}/{n}")
+                    require(struct.unpack_from(">II",f.read(24),16)==(4*WIDE,960),f"4x frame at {address:x}/{n}")
                 original=out/f"shot-{n}.png"
                 if original.exists():
                     require(original.read_bytes()==(second/original.name).read_bytes(),f"State at {address:x}/{n}")
@@ -474,7 +474,7 @@ def sweep(root,exe,state,maps,workers,aspect=5,motion=False):
 
 def gallery(root, data, folders):
     """Create an offline, filterable index. Keep room ID, activity and image quality separate."""
-    from verify_gpu import rows
+    from verify_gpu import WIDE, rows
     from html import escape
     views={}
     for folder in folders:
@@ -487,7 +487,7 @@ def gallery(root, data, folders):
                     path=file.parent/f"map-{field}.png"
                     if not ok or not path.is_file():
                         continue
-                    rgb=b"".join(rows(path,428,240))
+                    rgb=b"".join(rows(path,WIDE,240))
                     # A faded frame, or a character falling through a scripted
                     # entry, is not useful evidence of visible level geometry.
                     light=sum(rgb)/len(rgb)
@@ -533,7 +533,7 @@ input,select{padding:.6em .9em;border:1px solid #5c7285;background:#172537;color
 main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,315px),1fr));gap:18px}
 article{background:#152433;padding:10px;border-bottom:2px solid #425468}
 article[data-tags^=check]{border-color:#da925d}
-b{display:block;margin:8px 0 2px}img,article div{width:100%;aspect-ratio:428/240;background:#070c14;display:block;image-rendering:pixelated}
+b{display:block;margin:8px 0 2px}img,article div{width:100%;aspect-ratio:16/9;background:#070c14;display:block;image-rendering:pixelated}
 article div{display:grid;place-items:center}output{color:#f6c370}
 </style><h1>Room survey</h1>"""
     footer="""<nav><input type="search" placeholder="Room or bank" aria-label="Room or bank">

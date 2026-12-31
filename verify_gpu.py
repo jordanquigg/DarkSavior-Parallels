@@ -15,6 +15,12 @@ from verify import HOME, SHIP, SHIP_FRAMES, require
 from verify_checkpoints import BATTLE, remaining_inputs
 
 
+# Widths before subpixel trimming at presentation.
+WIDE = 472
+MARGIN = (WIDE - 352) // 2
+WIDTHS = {5: WIDE, 6: 616, 7: 940}
+
+
 def rows(path, width, height):
     data = path.read_bytes()
     require(struct.unpack_from(">II", data, 16) == (width, height), f"Unexpected resolution at {path}")
@@ -24,15 +30,22 @@ def rows(path, width, height):
     return [pixels[i+1:i+stride] for i in range(0, len(pixels), stride)]
 
 
+def fixture_rows(path, scale):
+    """Keep measured scene regions anchored to the same 428-column test window."""
+    frame = rows(path, WIDE * scale, 240 * scale)
+    offset = (WIDE - 428) // 2 * scale * 3
+    return [line[offset:offset+428*scale*3] for line in frame]
+
+
 def check_transparency(path, field, scale):
     def read(prefix):
-        return rows(path/f"{prefix}-{field}.png", 428*scale, 240*scale)
+        return rows(path/f"{prefix}-{field}.png", WIDE*scale, 240*scale)
 
     on, off, solid, under, restored = map(read, ("gpu", "mesh", "solid", "under", "restored"))
     require(on == restored, f"Toggling transparency changed the held scene at {field}")
     if scale == 1:
         native = rows(path/f"shot-{field}.png", 352, 240)
-        require(native == [line[114:-114] for line in off], f"Mesh differs from native at {field}")
+        require(native == [line[3*MARGIN:-3*MARGIN] for line in off], f"Mesh differs from native at {field}")
     changed = 0
     for y, (a, b, front, back) in enumerate(zip(on, off, solid, under)):
         if front == back:
@@ -53,7 +66,7 @@ def check_characters(root, field):
     areas=[(760,312,980,630),(856,158,1048,284),(828,0,975,225),
            (482,0,630,141),(1280,0,1472,185)]
     def frame(folder,prefix):
-        return rows(root/folder/f"{prefix}-{field}.png",1712,960)
+        return fixture_rows(root/folder/f"{prefix}-{field}.png",4)
     off=frame("walk","gpu")
     on=frame("characters","gpu")
     changed=[0]*len(areas)
@@ -79,7 +92,7 @@ def check_environments(root, field, characters):
     # The two moving fields cover a full step and an intermediate pose.
     off, on = ("characters","both") if characters else ("walk","scenery")
     def frame(folder, prefix="gpu"):
-        return rows(root/folder/f"{prefix}-{field}.png",1712,960)
+        return fixture_rows(root/folder/f"{prefix}-{field}.png",4)
     original, filtered = frame(off), frame(on)
     for expected,prefix in ((original,"switch"),(filtered,"back")):
         for a,b in zip(expected,frame(on,prefix)):
@@ -124,7 +137,7 @@ def check_hd2d(root, exe, state, scene):
     # The rim-only pass identifies actual sprite edges, including holes
     # between limbs where the scenery behind a character should soften.
     size=scale*(2 if filter_id==2 else 1)
-    a,b,rim=(rows(picture(name),428*size,240*size) for name in ("gpu","hd2d_focus","hd2d_rim"))
+    a,b,rim=(fixture_rows(picture(name),size) for name in ("gpu","hd2d_focus","hd2d_rim"))
     actors,far={
         "port": ([(770,304,956,645)],(200,90,600,200)),
         "counter": ([(365,150,482,323),(531,123,630,242)],(310,20,535,84)),
@@ -152,12 +165,12 @@ def check_hd2d(root, exe, state, scene):
         require(digest("hd2d_lights")==original,"Unexpected spill in an unlit area")
         # Replacing the hard oval brightens its old edge while the
         # feathered footprint darkens the floor beyond that edge.
-        shadow=rows(picture("hd2d_contact"),1712,960)
+        shadow=fixture_rows(picture("hd2d_contact"),4)
         delta=[v-u for src,dst in zip(a[570:650],shadow[570:650])
                for u,v in zip(src[750*3:960*3],dst[750*3:960*3])]
         require(max(delta)>8 and min(delta)<-4,"Character shadow lost its feathered edge")
     elif scene=="counter":
-        b=rows(picture("hd2d_lights"),856,480)
+        b=fixture_rows(picture("hd2d_lights"),2)
         def spill(x,y,r,bottom,channel):
             return sum(dst[k]-src[k] for src,dst in zip(a[y:bottom],b[y:bottom])
                        for k in range(x*3+channel,r*3,3))/((r-x)*(bottom-y))
@@ -167,7 +180,7 @@ def check_hd2d(root, exe, state, scene):
                 spill(563,171,597,200,2)>2 and spill(315,405,415,465,0)==0,
                 "Café lighting lost its colour, falloff or character receiver")
     else:
-        full=rows(picture("full"),428*size,240*size)
+        full=fixture_rows(picture("full"),size)
         regions=([(260,104,336,180),(356,72,778,110),(950,74,1386,112),(1378,104,1448,184)]
                  if scene=="street" else [(128,52,164,88),(208,316,641,431)])
         for x,y,r,bottom in regions:
@@ -201,7 +214,7 @@ def check_port(root, exe, state):
             require(hashlib.sha256((out/"shot-2004.png").read_bytes()).hexdigest()[:16]=="08cf53955081b18d",
                     "Expected the US pier snapshot at field 1970")
         # Open water clear of Jack, the pier and the HUD at both distances.
-        return [[r[96*3:408*3] for r in rows(out/f"gpu-{n}.png",1712,960)[420:544]] for n in fields]
+        return [[r[96*3:408*3] for r in fixture_rows(out/f"gpu-{n}.png",4)[420:544]] for n in fields]
 
     fast = sample("walk",1,2)
     require(len({b"".join(f) for f in fast})==4, "Water held on alternate moving refreshes")
@@ -249,7 +262,7 @@ def check_texture_motion(folder):
         u,v=x-i,y-j
         return ((1-v)*((1-u)*sample(j,i)+u*sample(j,i+1))
                 +v*((1-u)*sample(j+1,i)+u*sample(j+1,i+1)))
-    pictures={p:[rows(folder/f"{p}-{n}.png",1712,960) for n in fields] for p in ("switch","gpu")}
+    pictures={p:[fixture_rows(folder/f"{p}-{n}.png",4) for n in fields] for p in ("switch","gpu")}
     for name,key in (("wall",0x060E55400606E37C),("pier",0x060E55000606D144)):
         error=[0.,0.]
         for a in range(15,82,2):
@@ -294,10 +307,10 @@ def check_bridge(root, exe, state):
     require(set(wall)==set(fields), "Left building popped in at the bird bridge")
     require(all(a+c==2*b and abs(a-c)<=12 for a,b,c in zip(wall[2024],wall[2025],wall[2026])),
             "Discontinuity as the building entered the original draw list")
-    for folder, width, edge in ((wide,428,45),(sample("sides",5,0),428,23),
+    for folder, width, edge in ((wide,WIDE,45),(sample("sides",5,0),WIDE,23),
                                 (sample("distance",2,2),352,9)):
         for n in fields[1:]:
-            image=rows(folder/f"gpu-{n}.png",width,240)
+            image=fixture_rows(folder/f"gpu-{n}.png",1) if width==WIDE else rows(folder/f"gpu-{n}.png",width,240)
             # Light grey brick on the side wall, distinct from brown rock.
             brick=sum(row[i+2]>=32 and abs(row[i]-row[i+1])<=8
                       for row in image[4:24] for i in range(0,3*edge,3))
@@ -307,7 +320,7 @@ def check_bridge(root, exe, state):
     hd=sample("hd-bridge",5,2,True)
     check_texture_motion(hd)
     for n in fields[1:]:
-        image=rows(hd/f"gpu-{n}.png",1712,960)
+        image=fixture_rows(hd/f"gpu-{n}.png",4)
         brick=sum(row[i+2]>=32 and abs(row[i]-row[i+1])<=8
                   for row in image[16:96] for i in range(0,3*180,3))
         require(brick>480,f"HD side wall missing at {n}")
@@ -344,7 +357,7 @@ def check_lava(root, exe, state):
             original = (a/f"gpu-{n}.png").read_bytes()
             require(original==(a/f"return-{n}.png").read_bytes()==(b/f"toggle-{n}.png").read_bytes(),
                     f"Paused background preview differs at {n}")
-        before,after = (rows(out/f"gpu-{n}.png",1712,960) for out in (off,on))
+        before,after = (fixture_rows(out/f"gpu-{n}.png",4) for out in (off,on))
         # A patch of exposed lava on the left, away from the bridge and Jack.
         def patch(frame):
             return [row[48:432] for row in frame[240:352]]
@@ -387,7 +400,7 @@ def check_drizzit(root, exe, state):
     for file in ["state-1.dss",*(f"shot-{n}.png" for n in fields)]:
         require((old/file).read_bytes()==(new/file).read_bytes(),f"Drizzit rendering changed {file}")
     for n in fields:
-        before,after=(rows(out/f"text-{n}.png",1712,960) for out in (old,new))
+        before,after=(fixture_rows(out/f"text-{n}.png",4) for out in (old,new))
         def ground(frame):
             return sum(r>110 and g>155 and b>50 for row in frame[324:376]
                        for r,g,b in zip(row[2784:3030:3],row[2785:3030:3],row[2786:3030:3]))
@@ -423,7 +436,7 @@ def check_lift(root, exe, state):
         require((out/f"gpu-{n}.png").read_bytes()==(out/f"back-{n}.png").read_bytes(),
                 f"Changing camera distance altered the original lift view at {n}")
         for name in ("gpu","far"):
-            frame=rows(out/f"{name}-{n}.png",428,240)
+            frame=fixture_rows(out/f"{name}-{n}.png",1)
             # The backdrop is supposed to be black. Sample only Garian, the bunks and the moving floor.
             for x,y,w,h in ((198,91,29,52),(250,58,66,77),(216,153,69,20)):
                 lit=sum(max(row[i:i+3])>24 for row in frame[y:y+h] for i in range(3*x,3*(x+w),3))
@@ -432,7 +445,7 @@ def check_lift(root, exe, state):
     # hair even when his entire collision box was outside the bed.
     for name in ("gpu","far"):
         for n in walk:
-            frame=rows(out/f"{name}-{n}.png",428,240)
+            frame=fixture_rows(out/f"{name}-{n}.png",1)
             gold=sum(r>=208 and g>=128 and b<120 for row in frame[74:96]
                      for r,g,b in zip(row[600:690:3],row[601:690:3],row[602:690:3]))
             require(gold>=40,f"Bunk obscures Garian at {n} ({name}, {gold} gold pixels)")
@@ -482,7 +495,7 @@ def check_planes(root, exe, deck=None):
         trace[n] = (side,half,enhanced)
     for first,side,(left,top,right,bottom) in samples:
         def region(out,n):
-            frame = rows(out/f"gpu-{n}.png",1712,960)
+            frame = fixture_rows(out/f"gpu-{n}.png",4)
             return [r[left*12:right*12] for r in frame[top*4:bottom*4]]
         slow, quick = [[region(out,n) for n in range(first,first+8)] for out in (original,fast)]
         require(all(trace.get(first+i)==(side,i%2,1) for i in range(8)),f"Missing plane at {first}")
@@ -492,7 +505,7 @@ def check_planes(root, exe, deck=None):
                 f"Background stuck at native resolution at {first}")
     if not deck:
         require(all(trace.get(n,(0,))[0]==256 for n in range(5147,5188)),"Lost mist during camera tilt")
-        image = rows(fast/"gpu-5187.png",1712,960)
+        image = fixture_rows(fast/"gpu-5187.png",4)
         # At +15% the projected horizon crosses row 391. In the open
         # strip on the left, blue clouds give way to grey-green mist.
         def blue(y):
@@ -506,7 +519,7 @@ def check_gate(root, exe, state):
     # inside the original view. It shares the backdrop's depth bucket.
     fields = (22716,22728,22729,22730)
     floor, backdrop = 0x060E632006071260, 0x060E5F8006073210
-    for aspect, margin in ((2,0),(5,38)):
+    for aspect, margin in ((2,0),(5,MARGIN)):
         out = root/f"gate-{aspect}"
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
@@ -547,7 +560,8 @@ def check_gate_doors(root,exe,state):
     # limit. A rejected far corner used to remove an entire door panel.
     fields=(22724,22754,22755,22758,22762,22802,22830)
     reference=None
-    for aspect,width in ((7,1712),(5,856),(6,1120)):
+    for aspect in (7,5,6):
+        width=2*WIDTHS[aspect]
         out=root/f"doors-{aspect}"
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
@@ -606,7 +620,7 @@ def overlap_frames(root,exe,state,name,fields,keys,*,distance=2,rate=1):
         subprocess.run(args,check=True,stdout=log,stderr=log,timeout=90,
                        env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy"),
                        creationflags=subprocess.CREATE_NO_WINDOW)
-    return [rows(out/f"gpu-{n}.png",856,480) for n in fields]
+    return [fixture_rows(out/f"gpu-{n}.png",2) for n in fields]
 
 
 def check_copper(root,exe,state):
@@ -794,7 +808,7 @@ def check_crossing_frames(out,fields):
     logs={}
     for n in fields:
         require(maps.get(n)==(0x10c if 69492<=n<69570 else 0x10e),f"Unexpected bridge map at {n}")
-        image=rows(out/f"gpu-{n}.png",856,480)
+        image=fixture_rows(out/f"gpu-{n}.png",2)
         wall=sum(row[x:x+3]==bytes((40,40,0)) for row in image[:150] for x in range(660*3,856*3,3))
         require(wall<100,f"Visible map edge on bridge at {n} ({wall} dark pixels)")
         birds=sum(r[x]>144 and r[x]>2*r[x+1] and r[x+2]<48
@@ -806,8 +820,14 @@ def check_crossing_frames(out,fields):
             tops=[min(int(p.split(",")[0]) for p in parts[5:9])
                   for parts in (line.split() for line in (out/f"list-{n}.txt").read_text().splitlines())
                   if parts[2]=="3b700" and parts[4]=="24x48"]
-            require(len(tops)==2 and min(tops)<0 and max(tops)>350,f"Missing log at {n}")
-            logs[n]=sorted(tops)
+            # The extended view can also collect a distant log above the
+            # bank. Track the innermost platform on each side of the bridge.
+            left=max((x for x in tops if x<176),default=None)
+            right=min((x for x in tops if x>=176),default=None)
+            require(left is not None and left<0 and right is not None and right>350,
+                    f"Missing log at {n}")
+            require(tops.count(left)==tops.count(right)==1,f"Duplicate log at {n}")
+            logs[n]=(left,right)
     for n in (69492,69570):
         require(max(abs(a-b) for a,b in zip(logs[n-1],logs[n]))<=12,f"Log jumps at {n}")
     print("PASS. Both crossings keep the bank, red bird and moving logs in view.")
@@ -842,7 +862,7 @@ def check_dialogue(root, exe, states):
         original,modern=paths
         for f in ["state-1.dss",*(f"shot-{n}.png" for n in fields)]:
             require((original/f).read_bytes()==(modern/f).read_bytes(),f"Font changed {name} {f}")
-        width=1712 if scale else 1408
+        width=4*WIDE if scale else 1408
         for n in fields:
             for a,b in ((original,modern),(modern,original)):
                 expected=(a/f"text-{n}.png").read_bytes()
@@ -852,7 +872,7 @@ def check_dialogue(root, exe, states):
             require((before==after)==(n==blank),f"Incorrect dialogue visibility at {n}")
             require(before[:592]==after[:592] and before[880:]==after[880:],f"Font changed the scene at {n}")
             if n in (1810,1840) or name=="kaiser":
-                margin=38 if scale else 0
+                margin=MARGIN if scale else 0
                 top=768 if name=="kaiser" else 800
                 for x in (97,209):
                     left=(x+margin)*4*3
@@ -986,16 +1006,16 @@ def main():
     require(not (wide/"gpu-120.png").exists(), "High-resolution logo must use original output")
     for n in frames:
         original = rows(wide/f"shot-{n}.png", 352, 240)
-        extended = rows(wide/f"gpu-{n}.png", 428, 240)
-        require(original == [r[114:-114] for r in extended], f"Changed native pixels at {n}")
+        extended = rows(wide/f"gpu-{n}.png", WIDE, 240)
+        require(original == [r[3*MARGIN:-3*MARGIN] for r in extended], f"Changed native pixels at {n}")
     print("PASS. Native centre matches throughout the ship route.", flush=True)
     high = play("detail", 4, frames[-1]+4, frames[1:], resume=True)
     for n in frames[1:]:
         original = (wide/f"shot-{n}.png").read_bytes()
         require(original == (high/f"shot-{n}.png").read_bytes(), f"Simulation changed at {n}")
-        detail = rows(high/f"gpu-{n}.png", 1712, 960)
-        far = rows(high/f"far-{n}.png", 1712, 960)
-        require(rows(high/f"back-{n}.png", 1712, 960)==detail, f"Original distance changed at {n}")
+        detail = rows(high/f"gpu-{n}.png", WIDE*4, 960)
+        far = rows(high/f"far-{n}.png", WIDE*4, 960)
+        require(rows(high/f"back-{n}.png", WIDE*4, 960)==detail, f"Original distance changed at {n}")
         require(far!=detail, f"Live distance preview missing at {n}")
         require(any(detail[y] != detail[y+1] for y in range(0,960,4)), f"No subpixel detail at {n}")
     print("PASS. 4x widescreen, live distance preview and reset after a state load, native frames unchanged.", flush=True)

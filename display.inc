@@ -61,15 +61,16 @@ static void frame_view(){
     // 21:9 panels include both 2560x1080 and 3440x1440. Match the
     // monitor within that family while keeping the mesh phase centred.
     int aspect=ui::opt[ui::Aspect];
-    requestedRatio=aspect==7 ? 32.f/9 : aspect==6 ? 21.f/9 : 16.f/9;
+    int across=aspect==7 ? 32 : aspect==6 ? 21 : 16, down=9;
     if(aspect==6){
         int w,h;
         if(SDL_GetCurrentRenderOutputSize(renderer,&w,&h) && h>0){
             float ratio=float(w)/h;
-            if(ratio>=2.3f && ratio<=2.45f)requestedRatio=ratio;
+            if(ratio>=2.3f && ratio<=2.45f){across=w;down=h;}
         }
     }
-    requestedBorder=aspect<5 ? 0 : aspect==7 ? 252 : aspect==5 ? 38 : int(std::lround(requestedRatio*60))*2-176;
+    requestedRatio=float(across)/down;
+    requestedBorder=aspect<5 ? 0 : gpu::wideMargin(across,down);
     gpu::set_margin(requestedBorder);
 }
 
@@ -202,15 +203,17 @@ static void upload(const Frame& original) {
 static SDL_FRect picture(int w, int h, const Frame& f) {
     float width = float(w), height = float(h);
     int aspect = ui::opt[ui::Aspect];
-    if (aspect == 0 || aspect == 1) {
+    if (aspect == 0 || aspect == 1 || (aspect>=5 && !enhanced)) {
         width = std::min(float(w), h * (4.f/3));
         height = width * .75f;
         if (!aspect) height *= float(f.h) / (f.h > 256 ? 480 : 240);
-    } else if (aspect>=5 && enhanced) {
-        float ratio=visible_border()==requestedBorder ? requestedRatio : float(enhanced->w)/enhanced->h;
-        width=std::min(width,height*ratio);
-        height=width/ratio;
-    } else if (aspect == 2 || aspect == 3 || aspect>=5) {
+    } else if (aspect>=5) {
+        // Keep the entire original 4:3 rectangle at its original scale.
+        // A paused F1 preview may still have a narrower background.
+        const float fullRatio=float(352+2*visible_border())/gpu::columnsPerAspect;
+        height=std::min(height,width/std::min(requestedRatio,fullRatio));
+        width=height*fullRatio;
+    } else if (aspect == 2 || aspect == 3) {
         float scale = std::min(width/f.w, height/f.h);
         if (aspect == 3 && scale >= 1) scale = std::floor(scale);
         width = scale*f.w;
@@ -243,7 +246,15 @@ static void scanlines(const SDL_FRect& area, int rows) {
 }
 
 static void draw_picture(const SDL_FRect& area) {
-    SDL_RenderTexture(renderer, enhanced?enhanced:image, nullptr, &area);
+    if(enhanced && ui::opt[ui::Aspect]>=5){
+        // Clip just the rounding surplus. Dialogue and texture inspection
+        // use the untrimmed rectangle so their native coordinates still line up.
+        const float visible=std::min(area.w,area.h*requestedRatio);
+        const float src=enhanced->w*(visible/area.w);
+        const SDL_FRect from{(enhanced->w-src)*.5f,0,src,float(enhanced->h)};
+        const SDL_FRect to{area.x+(area.w-visible)*.5f,area.y,visible,area.h};
+        SDL_RenderTexture(renderer,enhanced,&from,&to);
+    }else SDL_RenderTexture(renderer, enhanced?enhanced:image, nullptr, &area);
     dialogue::draw(renderer,area,visible_border(),ui::opt[ui::Brightness],ui::opt[ui::Colour]);
 }
 

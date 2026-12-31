@@ -98,7 +98,11 @@ static void font_sample(SDL_Renderer* r,const char* prefix){
     int w=(352+2*visible_border())*4;
     SDL_Texture* target=SDL_CreateTexture(r,SDL_PIXELFORMAT_XRGB8888,SDL_TEXTUREACCESS_TARGET,w,960);
     if(!target || !SDL_SetRenderTarget(r,target))sat_fatal("Font test target: %s",SDL_GetError());
-    draw_picture({0,0,float(w),960});
+    // Compare glyphs in raw texture coordinates, including the guard columns.
+    // verify_wide checks the separate display fit on an actual window.
+    const SDL_FRect area{0,0,float(w),960};
+    SDL_RenderTexture(r,enhanced?enhanced:image,nullptr,&area);
+    dialogue::draw(r,area,visible_border(),ui::opt[ui::Brightness],ui::opt[ui::Colour]);
     sample_screen(r,prefix);
     SDL_SetRenderTarget(r,nullptr);
     SDL_DestroyTexture(target);

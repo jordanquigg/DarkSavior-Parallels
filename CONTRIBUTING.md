@@ -1,6 +1,6 @@
 # Working on Parallels
 
-[Build a player](README.md#build-the-current-source) · [Technical notes](GUIDE.md#what-gets-recovered) · [Current priorities](ROADMAP.md) · [Licences](licenses)
+[Build a player](README.md#build-the-current-source) · [Technical notes](GUIDE.md#what-gets-recovered) · [Licences](licenses)
 
 The Windows builder and command-line build share [build_port.py](build_port.py). Both validate a local US disc, translate its SH-2 programs, compile the player and run checks. You can build and test the installer without owning a disc. Running the game and its scene tests requires your own copy.
 
@@ -42,5 +42,5 @@ For lighting changes, compare the same camera position with **Local lights** at 
 
 1. Describe the symptom, the route or menu that exposes it, and how to reproduce it. Distinguish a normal playthrough from a test camera visit.
 2. List the checks you ran and any areas you could not verify. Add a focused regression check when practical.
-3. Add new source files to `FILES` in [package_builder.py](package_builder.py). If the portable worker needs them, check its embedded file list with `python verify_builder.py`.
+3. In [package_builder.py](package_builder.py), add files needed for offline compilation, installation or mandatory checks to `WORKER`. Put docs, packaging tools and optional tests in the additional `FILES` list. Changing a worker file triggers a rebuild for players. Check the Windows package with `python verify_builder.py`.
 4. Review the staged diff. Keep disc images, extracted assets, translated modules, generated fixture tables, binaries, saves, screenshots and personal settings private. See [files to keep private](GUIDE.md#files-to-keep-private).
