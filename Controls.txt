@@ -5,7 +5,7 @@ Open DarkSavior.exe. Keep SDL3.dll beside it.
 Press Enter during the Climax movie to skip it. The canyon appears for
 a few seconds. At Press Start, press Enter again and then Z to confirm
 Start Game. On the controller, use Start and the bottom face button.
-F1 > Game > Startup style changes the title and file menu. Original
+F1 > Game > Title and file menus changes the title and file menu. Original
 restores the Saturn screens. Both use the same inputs and save files.
 To erase an in-game file, choose Erase, then the file. The prompt
 starts on No. Release Confirm, move up to Yes and confirm again.
@@ -72,109 +72,121 @@ confirms and the right face button goes back.
 F1 or Back/View     Settings and pause
 F5                  Save immediately, keeping one previous state per slot
 F6                  Cycle through save state slots 1, 2 and 3
+F8                  Start or stop a gameplay recording
 F9 twice            Load the selected state. Esc cancels a pending load.
 F10                 Cycle Sharp, Smooth and Scale2x
 F11 or Alt+Enter    Toggle fullscreen
 F12                 Save screenshot to saves
-Shift+F12           Create a texture filename guide in a GPU scene
-Esc                 Close settings, or quit while playing
+Esc                 Back in settings, or confirm quitting during play
+
+Capture
+In F1 > Game, click Capture or press O or controller X. Take a clean
+screenshot, open the screenshot folder or choose a recording mix.
+Press F8 or select Video clip to start or stop recording. If F8 is
+bound to gameplay, use Video clip. Open recordings shows your clips.
+
+The red REC timer, F1 and notifications stay out of the MP4. Opening F1
+pauses capture. A state load or quitting finishes the clip. The player
+records game sound before master volume and mute, even if you play
+silently. It never records the desktop or microphone.
+
+Recording audio offers Game mix and Effects only. Effects
+only keeps jumps, hits and dialogue sounds in the MP4 while you hear
+the normal music as you play. Quiet scenes can produce silent clips.
+With Pause after loading on, press F8 at the prompt to record and resume.
 
 Settings
 Use Tab or Q/E to change tabs, arrows to move or adjust, and Enter to
 confirm. On a pad use the bumpers, D-pad, bottom button and right button.
 Scroll with the wheel, scrollbar or Page Up/Down. Home/End goes to the
 first/last option. You can also click rows and drag sliders.
-Hold Space or the upper face button under Video to preview the picture.
+Hold Space or the upper face button in Game or Video to preview.
+F1 > Game > When unfocused offers Pause, Play muted or Play with sound.
+F1 > Controls > PC shortcuts lists fixed keys. Press O or controller Y.
 F1 or Resume saves settings. Vertical sync starts off for low lag.
 
+First launch
+The game starts fullscreen in 16:9 with GPU 4x, 60 FPS, blended
+transparency, Full HD-2D, HD dialogue and +15% exploration distance.
+Updates keep your settings. Reset tab restores the current page.
+F11 switches to a window. Try 2x internal resolution on slower PCs.
+
 F1 > Video > Aspect ratio > Widescreen 16:9
-F1 > Video > Internal resolution > GPU 4x
+F1 > Video > Internal resolution > 4x
 Widescreen preserves 4:3 proportions and draws more scenery on each side.
 GPU 4x renders 1888 x 960 before fitting the picture to a 16:9 screen.
 Ultrawide 21:9 and 32:9 extend the same view on wider monitors.
 The HUD and dialogue stay in the centre. Resume play after changing
 the aspect ratio to collect any newly visible scenery.
-GPU 1x through 4x require Direct3D 11. Try GPU 2x on slower hardware.
-Software 1x returns to the original width. Movies and the first picture
-after loading a save state use their original framing. Resume to see
-the next enhanced game scene. To capture it with F12, choose Game >
-F12 screenshots > As displayed.
+GPU 1x through 4x require Direct3D 11.
+Choose GPU or Software under F1 > Video > More video > Renderer.
+Software uses native graphics and keeps your GPU choices for later.
+Movies and the first picture after loading a state keep their original
+framing. F12 captures the displayed picture by default. Select Game >
+Capture > Screenshot format > Original for the Saturn frame.
 
-F1 > Video > Colour preset
+F1 > Video > More video > Colour preset
 Original leaves the palette alone. Try Warm, Cool, Vivid or Soft.
 Hold Space or Y to preview the game. The F1 menu keeps its own colours.
 
 F1 > Video > HD-2D
-Off                 Keep the current picture (default)
+Off                 Disable the HD-2D effects
 Light               Subtle shadows, lighting and depth of field
-Full                Stronger shadows, lighting and depth of field
-Custom              Show ten sliders, starting from Full
+Full (default)      Soft shadows, local lighting and 50% depth of field
+Custom              Select Edit effects to adjust the ten sliders
 Hold Space or Y and tap left or right on the HD-2D row to compare
 presets on the same paused scene. On a slider this changes its strength.
-Switching presets keeps your custom values. Set Soft shadows to zero
+Reset mix restores the sliders to Full. Set Soft shadows to zero
 for original shadows. Local lights sets lamp halos and coloured light.
 Bloom adds general glow. For Full's glow, use Local lights 45 and
 Bloom 15. Depth of field softens distant scenery in all 3D scenes,
 including interiors and fights. Characters, text and the HUD stay
 sharp. Set it to zero to keep scenery sharp. Vignette starts at zero.
-HD-2D uses the GPU. If you just switched from Software 1x,
+HD-2D uses the GPU. If you just switched from Software,
 resume briefly to let the first 3D scene draw.
 
-F1 > Video > Use texture pack
-Off keeps the original game art. Turn this on to use replacement PNGs.
-While this row is selected, click Open folder, press O or use controller X.
-Put your pack PNGs directly in Textures. Returning to the game reloads
-the folder when enabled. Check the number of PNGs loaded beside the switch.
-The game ships without a pack. Leave it off if you have no replacements.
-To make a pack, press Shift+F12 during GPU gameplay. Open the resulting
-saves\textures-N.html to find filenames. See Textures\Readme.txt.
-
-F1 > Video > 3D motion
+F1 > Video > Frame rate
 60 FPS              Draw camera and character movement at 59.94 Hz on the GPU
 Original            Use the original scene update rate
-Game time, combat, sprite poses and movies keep their original timing.
-Selecting 60 FPS enables GPU rendering. Software 1x restores Original.
+Sprite artwork and movies use their original frames.
 
-F1 > Video > True transparency
-On                  Blend reflections, glass and lights at 50% opacity
-Off                 Show the original checkerboard
-Hold Space or Y to preview. Turning it on in software mode selects GPU 1x.
-Switching to Software 1x turns it off.
+F1 > Video > Transparency
+Blended             Glass, reflections and lights at 50% opacity
+Original mesh       Original checkerboard
 
-F1 > Video > HD dialogue font
-Off                 Original lettering (default)
-On                  MFB Oldstyle for supported dialogue and choices
+F1 > Game > Dialogue font
+Original            Original lettering
+HD (default)        MFB Oldstyle for supported dialogue and choices
 Hold Space or Y during a conversation to preview the lettering.
-Works at any internal resolution. The cursor and HUD stay original.
 
-F1 > Video > Connected scenery
+F1 > Video > More video > Connected scenery
 On                  Draw the adjacent bank at supported GPU crossings
 Off                 Show the map change at its original boundary
-With 60 FPS motion, shared scenery also moves through the change.
+At 60 FPS, shared scenery also moves through the change.
 
-F1 > Video > Smooth backgrounds
+F1 > Video > More video > Smooth backgrounds
 On                  Draw lava, water and mist at GPU resolution
 Off                 Use original samples for those backgrounds
 Hold Space or Y after changing the setting to preview the same frame.
 The GPU automatically aligns water on linked maps and corrects scenery
 depth. Software mode uses the original renderer.
 
-F1 > Video > Camera distance
+F1 > Game > Camera distance
 Original, +10%, +15%, +20% or +25% more of the level in each direction.
-Hold Space or Y to preview. Fighting keeps its original view. Choosing
-more distance enables GPU rendering. Software 1x resets the distance.
+Hold Space or Y to preview.
 
-F1 > Video > Stair camera smoothing
+F1 > Game > Step smoothing
 Off                 Original camera movement
 Normal              Shorter rise that catches up sooner
 Full (default)      Smooth stairs and uneven planks as you walk or run
-Jumps, falls and manual camera controls keep their usual response.
 
 Save profiles
 At Press Start or the Start Game / Sound Test menu, go to F1 >
-Save / Load > Save profile. Left and right switch profiles. Enter, controller A or a
-click on the name opens keyboard editing. Enter saves and Esc cancels.
-Delete clears the name. A blank name restores the default label.
+Save / Load > Save profile. Press Enter or A, or click Change. Choose
+a profile and confirm to see its slots. During play, choose View.
+
+In the list, choose Rename active or press R or controller X.
+Enter saves the label and Esc cancels. Delete clears the name.
 
 Profile 1 keeps your existing saves. Profiles 2 through 5 each have a
 folder under saves, such as saves\profile-2. Each has its own game
@@ -189,7 +201,7 @@ Load state, Save here or Load backup. Confirm with Enter or A. Overwriting
 or loading from the menu asks twice. Esc or B cancels confirmation.
 Highlight Load backup to preview the previous state. Loading it leaves
 the current version in place. Each slot keeps one state-N.bak.dss.
-Below the cards, Save state slot selects the slot for F5 and F9.
+Below the cards, Quick slot (F5 / F9) selects the shortcut target.
 Pause after loading and Save profile are also here.
 
 Press F9 twice within 3.5 seconds. Esc cancels the first press.

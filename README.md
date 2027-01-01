@@ -11,7 +11,7 @@
 
 **Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
 
-> **[Download Preview 16 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.16)**. Widescreen and ultrawide now preserve the original 4:3 proportions and draw more scenery on each side. Existing players should run the new builder once to apply the update.
+> **[Download Preview 17 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.17)**. Preview 17 reorganises F1, adds gameplay recording and brings the new display defaults to fresh installs. Existing players can run the new builder in their current folder to keep their settings and saves.
 
 ## Play on Windows
 
@@ -21,6 +21,8 @@
 4. Choose **Play game**. For later sessions, open `PC\DarkSavior.exe` directly. Keep the disc files where the player can read them.
 
 Press **Enter** or **Start** at the title, then **Z** or the bottom face button to confirm. **F1** or **Back/View** opens settings.
+
+**First launch in builds from this source.** On a Direct3D 11 PC, new installs start fullscreen at 16:9 with GPU 4×, 60 FPS, blended transparency, Full HD-2D, HD dialogue and a +15% exploration camera. Press **F11** for a window. Try **2×** internal resolution on slower PCs. Updates keep your choices. To restore defaults, use **Reset tab** on each settings page.
 
 ### Requirements
 
@@ -38,9 +40,9 @@ The builder checks the image locally. European and Japanese releases, CHD files 
 ## Features
 
 - **Widescreen and ultrawide.** Render 3D scenery up to 4× at 16:9, 21:9 or 32:9. Dialogue and the HUD stay centred. Adjust camera distance separately and soften stair movement while keeping jumps responsive.
-- **[60 FPS motion](GUIDE.md#60-fps-motion).** Draw an intermediate pose for compatible scenes. Movement, combat, timers and sprite animation keep the game’s own timing.
+- **[Frame rate](GUIDE.md#frame-rate).** Choose Original or 60 FPS for compatible 3D scenes.
 - **[HD-2D](GUIDE.md#hd-2d).** Choose Off, Light, Full or Custom. Soften shadows under characters, light the walls around torches and neon signs, or gently blur distant scenery in any 3D scene. Hold **Space** or **Y** in Video and tap left or right to compare the same frame.
-- **[Artwork and text](GUIDE.md#hd-dialogue-font).** Blend checkerboard transparency, switch on the optional HD dialogue font or load a [texture pack](TexturePacks.txt). **Shift+F12** creates a local guide to replacement filenames.
+- **[Artwork and text](GUIDE.md#hd-dialogue-font).** Blend checkerboard transparency and choose HD or original dialogue lettering.
 - **Modern or Original controls.** Remap keyboard and controller independently. Reveal the rest of the current line without advancing it or choosing an answer.
 - **[Save states](GUIDE.md#save-states).** Five separate profiles, each with **three slots**. Each slot keeps a thumbnail, timestamp and previous version. Load in the same window, optionally pause, or undo the last load.
 
@@ -61,6 +63,8 @@ The **Modern** preset uses the following defaults. Change either device in **F1 
 | Open settings | F1 | Back / View |
 
 **F5** saves immediately. **F6** cycles slots 1–3. Press **F9 twice** to load. **F1 → Save / Load → Undo load** returns to the moment before the last load. **F11** toggles fullscreen and **F12** takes a screenshot.
+
+**F8** starts or stops a [1080p gameplay recording](GUIDE.md#capture). Use **F1 → Game → Capture → Open recordings** to find your clips.
 
 Keep in-game saves for long-term progress. Snapshots can depend on the build and disc layout. Before updating, close the game and back up `PC/saves` and `PC/settings.ini`. Extract a newer builder into the same folder and build again.
 

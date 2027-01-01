@@ -246,6 +246,18 @@ void join_terrain(const uint8_t* texture) {
     struct Weld { Corner src,dst; };
     static std::vector<Weld> welds;
     welds.clear();
+    // A thin strip can look exactly like a gap from one camera angle.
+    // If any submitted face uses both candidate endpoints, merging them
+    // would collapse a real edge (or diagonal) of that face. Check the
+    // original camera-space vertices before applying any of the welds.
+    auto sharesFace=[&](Corner p,Corner q){
+        auto it=std::lower_bound(vertices.begin(),vertices.end(),p,
+                                 [](const Ref& v,const Corner& c){return v.start<c;});
+        for(;it!=vertices.end() && same(it->start,p);++it)
+            for(unsigned step=1;step<4;++step)
+                if(same(corner(it->face,it->at+step),q))return true;
+        return false;
+    };
     for(size_t i=0;i<vertices.size();++i){
         const auto& a=vertices[i];
         const auto s=a.start;
@@ -274,6 +286,7 @@ void join_terrain(const uint8_t* texture) {
                     int u=side(s.p,p.p,corner(a.face,a.at+2).p);
                     int v=side(s.p,q.p,corner(b.face,b.at+2).p);
                     if(!u || !v || (u>0)==(split>0) || (v>0)!=(split>0))continue;
+                    if(sharesFace(p,q))continue;
                     Corner mid{{(p.p.x+q.p.x)/2,(p.p.y+q.p.y)/2},(p.z+q.z)/2};
                     welds.push_back({p,mid});
                     welds.push_back({q,mid});
@@ -426,10 +439,43 @@ const Box* ladder_panel(size_t i,const uint8_t* texture) {
     return nullptr;
 }
 
+// Recover this face on the four-unit map grid using the camera and
+// pre-sort depths captured with the draw. The next frame may already be
+// updating the live model table. Pixel and depth samples round down.
+bool behind_actor(size_t j,const Position& feet,const Box& box) {
+    const auto& q=commands[j];
+    if(!q.inverse[0] || ready.focal<64 || ready.focal>4096)return false;
+    std::array<Position,4> world;
+    for(int k=0;k<4;++k){
+        const int z=anchors[j].depth[k];
+        const double u=(q.p[k].x-175.5)*z/ready.focal;
+        const double v=(120.5-q.p[k].y)*z/ready.focal;
+        auto axis=[&](int i,int lo,int hi,int& result){
+            const auto* m=ready.basis.data()+3*i;
+            const double delta=(u*m[0]+v*m[1]+(i==1?-1.:1.)*(z+.5)*m[2])/65536.;
+            const double value=ready.eye[i]+delta;
+            // Discard ambiguous projections. The model's local grid is
+            // relative to its origin, which can move between frames.
+            if(value<lo-4 || value>hi+4)return false;
+            result=lo+4*int(std::lround((value-lo)/4));
+            return true;
+        };
+        if(!axis(0,box.lo.x,box.hi.x,world[k].x) ||
+           !axis(1,box.lo.y,box.hi.y,world[k].y) ||
+           !axis(2,box.lo.z,box.hi.z,world[k].z))return false;
+    }
+    return inFrontOfWall(world,feet,ready.eye);
+}
+
 bool reverse_scenery(size_t j,const uint8_t* texture,const Position& feet,bool faceFirst) {
     const unsigned owner=uint32_t(anchors[j].key>>32);
     const unsigned idx=(owner-0x060e4f00u)/32;
-    if(idx<512)return ready.props[idx].bounds.reverse(feet,ready.eye,faceFirst);
+    if(idx<512){
+        const Box& box=ready.props[idx].bounds;
+        if(box.reverse(feet,ready.eye,faceFirst))return true;
+        return !faceFirst && !box.compact() && box.hi.y-box.lo.y>=32 &&
+               feet.y<box.hi.y && feet.y+actorReach>=box.lo.y && behind_actor(j,feet,box);
+    }
 
     const unsigned slot=(owner-0x060def00u)>>8;
     if(slot>=96 || (owner&255))return false;

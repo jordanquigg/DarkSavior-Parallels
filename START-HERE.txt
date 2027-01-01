@@ -21,6 +21,10 @@ is supported. CHD, European and Japanese editions are unsupported.
 Enter starts the game. Z confirms. F1 opens the controls, graphics and
 save-state menu. Use in-game saves for long-term progress.
 
+New installs start fullscreen in 16:9 with GPU 4x and HD-2D effects.
+F11 switches to a window. For slower PCs, try F1 > Video > Internal
+resolution > 2x. Updates keep your saved settings.
+
 Before updating, close the game and back up PC\saves and PC\settings.ini.
 Extract a newer ZIP into this same folder and run Parallels.exe again.
 With RecompLauncher, select the .cue in Easy Setup, then choose Play.

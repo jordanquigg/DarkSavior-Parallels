@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "settings.h"
+#include "recording.h"
 #include "gpu.h"
 #include "saturn.h"
 #include "video.h"
@@ -104,7 +105,7 @@ struct Canvas {
         poly({{x,y-d-3},{x+2,y-2},{x+d,y},{x+2,y+2},{x,y+d+3},{x-2,y+2},{x-d,y},{x-2,y-2}},gold);
         diamond(x,y,3,cream);
     }
-    void header() {
+    void header(const Panel& p) {
         // Layered frame, with small cut-gold ornaments in the corners.
         gradient(0,0,w,h,0x192d41,0x0b1322);
         gradient(8,8,w-16,68,0x253954,0x132135);
@@ -134,8 +135,8 @@ struct Canvas {
             diamond(start+dir*18,44,4,bright);
             diamond(w/2+dir*264,44,4,brass);
         }
-        label(w/2+1,45,206,L"Settings",36,shadow,DT_CENTER,true);
-        label(w/2,43,206,L"Settings",36,cream,DT_CENTER,true);
+        label(w/2+1,45,206,p.title(),p.page==Panel::Main?36:30,shadow,DT_CENTER,true);
+        label(w/2,43,206,p.title(),p.page==Panel::Main?36:30,cream,DT_CENTER,true);
     }
     void icon(int tab,int x,int y,Ink c,Ink bg) {
         if (tab==Game) {
@@ -185,10 +186,13 @@ struct Canvas {
         line(x+3*dir,y,x-3*dir,y+6,colour,2);
     }
     void group(const Panel& p,int i) {
-        const auto title=p.tab==Game ? (i?L"STARTUP":L"GENERAL") : (i?L"PLAYBACK":L"VOLUME");
+        const auto title=p.page==Panel::CapturePage ? (i?L"VIDEO CLIPS":L"SCREENSHOTS") :
+            p.page==Panel::More ? (i?L"SCENERY & COMPATIBILITY":L"PICTURE") :
+            p.tab==Game ? (i?L"GENERAL":L"CAMERA & DIALOGUE") : (i?L"PLAYBACK":L"VOLUME");
         int y=p.rowTop(i)-20;
-        label(36,y-1,94,title,15,gold);
-        box(130,y,494,1,divider);
+        const int end=std::wcslen(title)>14 ? 244 : 158;
+        label(36,y-1,end-38,title,15,gold);
+        box(end,y,624-end,1,divider);
     }
     void rowBackground(const Panel& p,int i,int y) {
         const int rh=p.rowHeight(),cy=y+rh/2,span=p.limit() && i>=p.start()?p.barX-p.inset-3:604;
@@ -208,42 +212,55 @@ struct Canvas {
         bool on=p.row==i;
         auto id=p.id(i);
         const Item& it=items[id];
-        int val=opt[id];
+        int val=p.value(id);
         rowBackground(p,i,y);
-        if(p.grouped()){
-            label(63,cy+14,550,it.hint,16,on?paper:muted,DT_LEFT,false,false);
+        const bool blocked=p.disabled(id);
+        const auto detail=blocked ? (id==Disc?L"No CD audio track on this disc.":L"Requires GPU rendering.") : it.hint;
+        if(p.grouped() && detail && *detail){
+            label(63,cy+14,550,detail,16,on?paper:muted,DT_LEFT,false,false);
             cy-=12;
         }
-        const bool child=id>=HDShading && id<=HDVignette;
-        if(child){
-            box(64,y,2,p.rowHeight(),on?water:0x385367);
-            box(64,cy,9,2,on?water:0x385367);
+        label(63,cy-1,270,it.name,20,blocked?0x8999ac:on?cream:paper);
+        if(blocked){
+            const wchar_t* status=id==Disc ? L"Unavailable" : it.kind==Choices ? it.values[val] : val ? L"On" : L"Off";
+            label(473,cy-1,220,status,19,muted,DT_CENTER);
+            return;
         }
-        label(child?83:63,cy-1,child?250:270,it.name,20,on ? cream : paper);
-        if (it.kind==Toggle) {
-            if(id==Textures) {
-                const int count=gpu::texture_count();
-                std::wstring status=!val ? L"Original artwork" :
-                    !count ? L"No PNGs loaded" : std::to_wstring(count)+(count==1?L" PNG loaded":L" PNGs loaded");
-                label(465,cy-1,179,status.c_str(),16,val && !count?gold:muted,DT_RIGHT);
-            }
+        if(it.kind==Button && id!=RecordClip){
+            auto text=id==MoreVideo ? (opt[Resolution]?L"GPU":L"Software") : id==TakeShot ? L"F12" :
+                      id==EditEffects ? L"10 effects" : L"Folder";
+            label(572,cy-1,190,text,18,water,DT_RIGHT);
+            arrow(594,cy,1,on?bright:water);
+            return;
+        }
+        if (it.kind==Button) {
+            const auto accent=recording::active ? 0xff9386 : water;
+            box(373,cy-15,226,30,deep);
+            rect(373,cy-15,226,30,on?gold:divider);
+            label(486,cy-1,212,recording::active?L"Stop recording":recording::finishing()?L"Saving...":L"Start recording",
+                  18,accent,DT_CENTER);
+        } else if (it.kind==Toggle) {
             label(534,cy-1,66,val ? L"On" : L"Off",19,val ? water : muted,DT_RIGHT);
             box(551,cy-10,45,20,val ? 0x28665f : shadow);
             rect(551,cy-10,45,20,val ? 0x63b9ab : 0x718298);
             box(val ? 575 : 554,cy-7,18,14,val ? water : muted);
         } else if (it.kind==Choices) {
             bool edit=id==SaveProfile && p.mode==Panel::Rename;
-            if(id!=SaveProfile || (p.canSwitch && !edit)){
+            if(id!=SaveProfile){
                 arrow(p.left,cy,-1,on ? bright : 0x8da4b7);
                 arrow(p.right,cy,1,on ? bright : 0x8da4b7);
             }
             if(edit){
-                box(350,cy-17,246,34,shadow);
-                rect(350,cy-17,246,34,brass);
-                label(362,cy-1,224,(p.edit+L"|").c_str(),18,cream);
-            }else if(id==SaveProfile)
-                label((p.left+p.right)/2,cy-1,214,opt.profile().c_str(),18,on ? bright : paper,DT_CENTER);
-            else label((p.left+p.right)/2,cy-1,214,it.values[val],20,on ? bright : paper,DT_CENTER);
+                box(226,cy-17,372,34,shadow);
+                rect(226,cy-17,372,34,brass);
+                label(236,cy-1,352,(p.edit+L"|").c_str(),18,cream);
+            }else if(id==SaveProfile){
+                box(205,cy-15,407,30,deep);
+                rect(205,cy-15,407,30,on?gold:divider);
+                label(216,cy-1,289,opt.profile().c_str(),17,on?bright:paper);
+                label(588,cy-1,82,p.canSwitch?L"Change":L"View",16,water,DT_RIGHT);
+                arrow(600,cy,1,water);
+            }else label((p.left+p.right)/2,cy-1,214,it.values[val],20,on ? bright : paper,DT_CENTER);
         } else {
             int width=p.slideR-p.slideL, cut=(val-it.low)*width/(it.high-it.low);
             box(p.slideL,cy-3,width,6,0x3c5369);
@@ -276,6 +293,7 @@ struct Canvas {
         arrow(p.right,cy,1,gold);
         label((p.left+p.right)/2,cy-1,210,l==ModernLayout?L"Modern":L"Original",20,
               p.row==p.presetRow?bright:paper,DT_CENTER);
+        if(p.device==Controller)option(p,p.deadzoneRow,p.rowY+p.deadzoneRow*p.rowH);
         cy=p.listY()-16;
         label(63,cy,110,L"ACTION",14,muted);
         label(p.cellX+p.cellW/2,cy,140,L"PRIMARY",14,muted,DT_CENTER);
@@ -283,7 +301,7 @@ struct Canvas {
     }
     void binding(const Panel& p,int i,int y){
         rowBackground(p,i,y);
-        int cmd=i-p.bindingRow,cy=y+p.rowH/2;
+        int cmd=i-p.bindingRow(),cy=y+p.rowH/2;
         label(61,cy-1,241,bindings::action(opt.layout(p.device),cmd),18,p.row==i?cream:paper);
         for(int col=0;col<2;col++){
             const int x=p.cellX+col*p.cellW,code=opt.mapping(p.device)[2*cmd+col];
@@ -303,9 +321,33 @@ struct Canvas {
         box(p.barX+3,y,12,height,p.drag==-2?bright:0x86a8b4);
         for(int i=-1;i<=1;i++)box(p.barX+6,y+height/2+4*i,6,1,deep);
     }
+    void shortcut(const Panel& p,int i,int y){
+        static const wchar_t* labels[]={L"Settings",L"Quick save",L"Cycle quick slot",L"Record clip",L"Quick load",
+            L"Pixel filter",L"Fullscreen",L"Screenshot",L"Preview settings",L"Quit confirmation"};
+        static const wchar_t* keys[]={L"F1 / Back",L"F5",L"F6",L"F8",L"F9 twice",L"F10",L"F11 / Alt + Enter",
+            L"F12",L"Hold Space / Y",L"Esc in game"};
+        rowBackground(p,i,y);
+        label(63,y+21,270,labels[i],19,i==p.row?cream:paper);
+        label(592,y+21,260,i==3 && !opt.recordShortcut()?L"Game > Capture":keys[i],18,water,DT_RIGHT);
+    }
+    void quit(const Panel& p){
+        int x=p.quitX,y=p.quitY();
+        gradient(x-50,y-116,428,202,0x20364b,0x101e30);
+        rect(x-49,y-115,426,200,brass,2);
+        rect(x-45,y-111,418,192,gold);
+        label(x+164,y-75,396,L"Quit Dark Savior?",28,cream,DT_CENTER,true);
+        label(x+164,y-34,396,L"Unsaved progress will be lost.",18,paper,DT_CENTER);
+        for(int i=0;i<2;i++){
+            int left=x+i*178;
+            bool on=p.quitSelected==bool(i);
+            box(left,y,150,46,on?gold:deep);
+            rect(left,y,150,46,on?bright:muted);
+            label(left+75,y+22,140,i?L"Quit":L"Resume",19,on?ink:paper,DT_CENTER);
+        }
+    }
     void stateCard(const Panel& p,int n) {
         using S=checkpoint::Status;
-        const int x=p.inset+n*p.cardStep,y=p.rowY,m=x+p.cardW/2;
+        const int x=p.inset+n*p.cardStep,y=p.cardY,m=x+p.cardW/2;
         const bool selected=p.card==n && p.row<Panel::SlotSetting;
         const bool older=selected && p.row==Panel::Backup && p.slots[n][1].ready();
         const auto& view=p.slots[n][older];
@@ -356,24 +398,57 @@ struct Canvas {
             label(m,by+16,pw-22,name,17,!enabled?0x788797:on?ink:a==Panel::Backup?water:paper,DT_CENTER);
         }
     }
+    void profiles(const Panel& p){
+        label(38,160,566,p.canSwitch?L"Choose a save profile":L"Save profiles",24,cream);
+        label(38,190,580,p.canSwitch?L"Each profile has its own saves and three slots.":
+              L"View only during play. Switch profiles at Press Start.",17,p.canSwitch?muted:gold);
+        for(int i=0;i<checkpoint::profile_count;++i){
+            const bool focus=i==p.profileCursor, active=i==opt[SaveProfile];
+            const auto info=p.profileInfo[i];
+            const int y=p.profileY+i*p.profileH, cy=y+31;
+            gradient(26,y,604,62,focus?0x28465e:0x182c41,focus?0x1c364b:0x101e30);
+            rect(26,y,604,62,focus?gold:divider,focus?2:1);
+            if(focus)diamond(42,cy,5,bright);
+            label(58,cy-1,102,(L"Profile "+std::to_wstring(i+1)).c_str(),19,focus?bright:paper);
+            const auto& name=opt.names[i];
+            label(165,cy-1,194,name.empty() && !i?L"Default":name.c_str(),18,cream);
+            if(info.bank || info.states){
+                auto count=std::to_wstring(info.states)+(info.states==1?L" state file":L" state files");
+                label(378,cy-(info.bank?12:1),136,count.c_str(),16,paper);
+                if(info.bank)label(378,cy+10,136,L"In-game data",15,muted);
+            }else label(378,cy-1,136,L"Empty",16,muted);
+            if(active){
+                box(526,cy-13,88,26,0x164341);
+                label(570,cy-1,84,L"Active",16,water,DT_CENTER);
+            }else if(focus && p.canSwitch)arrow(600,cy,1,bright);
+        }
+    }
     const wchar_t* stateHint(const Panel& p) {
-        if (p.row==Panel::ProfileSetting && !p.canSwitch)
-            return L"Switch at the title screen. Enter or A renames this profile.";
+        if(p.mode==Panel::ChooseProfile)
+            return p.canSwitch?L"Select a profile to switch saves.":L"Switch profiles at Press Start.";
+        if (p.row==Panel::ProfileSetting){
+            return p.canSwitch?L"Change or rename your profile.":L"View or rename. Switch at Press Start.";
+        }
         if (p.stateOption(p.row)) return items[p.id()].hint;
-        if (p.row==Panel::Resume) return L"Return to the game.";
+        if (p.row==Panel::Resume) return L"Resume play.";
+        if(p.armed && p.row!=Panel::Save){
+            if(recording::active && p.casualWarning)return L"Ends recording and switches achievements to Casual.";
+            if(recording::active)return L"Loading ends the recording.";
+            if(p.casualWarning)return L"Loading switches achievements to Casual.";
+        }
         if (p.row==Panel::Undo) return p.armed ?
             L"Undo once and discard play since the load? Confirm or cancel." :
-            L"Return to the moment before the last load. Keeps all files intact.";
+            L"Return to the moment before the last load.";
         if (!p.available(p.card,p.row))
             return p.row==Panel::Backup ? L"No usable backup. Saving over a slot keeps one previous state." :
                    p.row==Panel::Save ? L"This file is protected. Choose a different slot." : L"No usable state in this slot.";
         if (p.armed) return p.row==Panel::Save ?
-            L"Confirm to replace this state. Your previous valid save is kept." :
-            L"Confirm again to load. Undo load will keep your current position.";
-        if (p.row==Panel::Backup) return L"Showing the backup. Loading it keeps the current save intact.";
-        if (p.row==Panel::Save) return L"Save the paused frame here. One previous save is kept per slot.";
-        return opt[PauseOnLoad] ? L"Load this moment and pause. F6 changes the quick slot." :
-                                  L"Continue from this moment. F6 changes the quick slot.";
+            L"Overwrite this slot? The previous state becomes the backup." :
+            L"Confirm again to load. Undo load restores this moment.";
+        if (p.row==Panel::Backup) return L"Loading a backup preserves the current save.";
+        if (p.row==Panel::Save) return L"Each slot keeps one backup.";
+        return opt[PauseOnLoad] ? L"Pause after loading." :
+                                  L"Resume immediately after loading.";
     }
     void key(int x,int y,int dx,const wchar_t* name) {
         box(x,y-12,dx,25,0x1a2b3f);
@@ -390,41 +465,64 @@ struct Canvas {
             return p.device==Keyboard ? L"Press a keyboard key. Esc cancels." :
                 L"Press a button, pull a trigger or move a stick. Back cancels.";
         }
-        if(p.row==p.deviceRow)return L"Choose a device. Each keeps its own presets and bindings.";
-        if(p.row==p.presetRow)return L"Switch presets with Left or Right. Each keeps your edits.";
-        if(p.row==p.size())return p.armed ? L"Confirm to clear edits to this preset on this device only." :
-            L"Restore this preset for the selected device only.";
+        if(p.row==p.deviceRow)return L"Each device has its own bindings.";
+        if(p.row==p.presetRow)return L"Each preset keeps your edits.";
+        if(p.row==p.size())return std::wstring(p.armed?L"Reset ":L"Restore ")+
+            (opt.layout(p.device)==ModernLayout?L"Modern":L"Original")+
+            (p.device==Keyboard?L" keyboard":L" controller")+(p.armed?L" bindings?":L" bindings.");
         if(p.row>p.size())return L"Save settings and return to the game.";
         if(p.slider())return items[Deadzone].hint;
-        const int command=p.row-p.bindingRow;
+        const int command=p.row-p.bindingRow();
         const bool modern=opt.layout(p.device)==ModernLayout;
         if(command==(modern?bindings::West:bindings::South))
-            return L"Hold to charge. When full, tap again during Capture Chance.";
+            return modern ? L"Reveal dialogue. Hold to charge, then tap at Capture Chance." :
+                L"Hold to charge, then tap at Capture Chance.";
         if(command==bindings::East || (modern && command==bindings::South))
-            return L"In combat, tap to jump once. Hold to keep jumping.";
+            return modern && command==bindings::South ? L"Also confirms. Hold to keep jumping in combat." : L"Hold to keep jumping in combat.";
         return p.gamepad ? L"Left / Right selects a slot. A assigns. X clears. B resumes." :
             L"Left / Right selects a slot. Enter assigns. Del or right-click clears.";
     }
     void footer(const Panel& p) {
         int y=p.bottom(), cy=y+75;
-        auto controls=p.tab==Controls?controlHint(p):std::wstring{};
+        auto controls=p.controls()?controlHint(p):std::wstring{};
         auto hint=p.failed ? L"Could not save settings. Close again to use them for this session."
-                 : p.mode==Panel::Rename ? L"Type a name. Delete clears it. Leave it blank to restore the default."
+                 : p.mode==Panel::Rename ? L"Delete clears the name. Leave blank for the default."
                  : p.tab==States ? stateHint(p)
-                 : p.tab==Controls ? controls.c_str()
-                 : p.grouped() && p.row<p.size() ? (p.gamepad ?
-                    L"Use the D-pad to adjust settings. B saves and resumes." :
-                    L"Click a setting or use the arrow keys. Esc saves and resumes.")
-                 : p.textureRow() && opt[Textures] && gpu::texture_count()==0 ?
-                    L"Open the folder and add pack PNGs. Return here to load them."
-                 : p.tab==Video && p.row<p.size() && p.id()==HD2D && opt[HD2D]==hd2d::Custom ?
-                    L"Adjust the effects below. Switching presets keeps your mix."
-                 : p.row<p.size() ? items[p.id()].hint
-                 : p.row==p.size() ? (p.armed ? L"Confirm to reset this tab. Move away to cancel." : L"Restore the defaults for this tab only.")
-                 : L"Save your settings and return to the game.";
+                 : p.page==Panel::Shortcuts ? L"Fixed shortcuts"
+                 : p.controls() ? controls.c_str()
+                 : p.row==p.size() ? (p.armed ? L"Confirm reset. Move away to cancel." : L"Restore defaults on this page.")
+                 : p.row>p.size() ? (p.page==Panel::Main?L"Save settings and resume.":L"Back to the previous page.")
+                 : p.recordRow() ? (p.gamepad ? L"A starts or stops recording." :
+                    opt.recordShortcut()?L"F8 starts or stops recording.":L"Use Enter. F8 is bound to a game control.")
+                 : p.page==Panel::CapturePage && p.shotResult ? p.shotResult
+                 : p.page==Panel::CapturePage ? L"Loading a state ends the recording."
+                 : p.disabled(p.id()) && p.id()!=Disc ? L"Enable GPU rendering under Video > More video."
+                 : p.page==Panel::More ? (p.gamepad?L"B returns to Video.":L"Esc returns to Video.")
+                 : p.id()==HD2D ?
+                    (p.gamepad?L"Hold Y and tap Left or Right to compare.":L"Hold Space and tap Left or Right to compare.")
+                 : p.tab==Game && p.row<3 ? (p.gamepad?L"Hold Y to preview.":L"Hold Space to preview.")
+                 : p.grouped() ? (p.gamepad ? L"D-pad to adjust. B saves and resumes." : L"Click or use arrow keys. Esc saves and resumes.")
+                 : p.id()==EditEffects ? (p.gamepad?L"A opens the custom mix.":L"Enter opens the custom mix.")
+                 : items[p.id()].hint;
         label(328,y+21,602,hint,17,p.failed ? 0xffaa89 : p.mode!=Panel::Browse?bright:muted,DT_CENTER,false,false);
         box(26,y+42,604,1,0x625943);
         if(p.mode!=Panel::Browse){
+            if(p.mode==Panel::ChooseProfile){
+                key(30,cy,56,p.gamepad?L"B":L"Esc");
+                label(96,cy-1,96,L"Back",16,muted);
+                if(p.canSwitch){
+                    key(151,cy,56,p.gamepad?L"A":L"Enter");
+                    label(213,cy-1,86,L"Select",16,muted);
+                }
+                box(306,cy-21,167,42,0x1c3047);
+                rect(306,cy-21,167,42,divider);
+                key(314,cy,30,p.gamepad?L"X":L"R");
+                label(354,cy-1,115,L"Rename active",16,paper);
+                box(490,cy-21,140,42,0x1c3047);
+                rect(490,cy-21,140,42,gold);
+                label(560,cy-1,132,L"Back",18,bright,DT_CENTER);
+                return;
+            }
             if(p.mode==Panel::Rename){
                 key(30,cy,48,L"Esc");
                 label(89,cy-1,164,L"Cancel",16,muted);
@@ -457,28 +555,26 @@ struct Canvas {
                 key(310,cy,40,p.gamepad?L"B":L"Esc");
                 label(358,cy-1,95,p.armed?L"Cancel":L"Resume",16,muted);
             }
-        } else if (p.textureRow()) {
+        } else if (p.folderRow() || p.controls()) {
             box(145,cy-21,174,42,0x1c3047);
             rect(145,cy-21,174,42,0x64748a);
-            key(155,cy,29,p.gamepad?L"X":L"O");
-            label(195,cy-1,117,L"Open folder",17,paper);
+            key(155,cy,29,p.gamepad?(p.controls()?L"Y":L"X"):L"O");
+            label(195,cy-1,117,p.controls()?L"PC shortcuts":L"Capture",17,paper);
         } else if (p.tab==Video) {
             key(149,cy,p.gamepad?29:58,p.gamepad?L"Y":L"Space");
             label(p.gamepad?186:215,cy-1,110,L"Hold to view",16,muted);
-        } else if(p.tab==Controls){
-            key(160,cy,p.gamepad?30:55,p.gamepad?L"A":L"Enter");
-            label(p.gamepad?198:223,cy-1,92,p.binding()?L"Assign":L"Select",16,muted);
+
         } else {
             key(170,cy,38,p.gamepad?L"B":L"Esc");
-            label(217,cy-1,92,L"Resume",16,muted);
+            label(217,cy-1,92,p.page==Panel::Main?L"Resume":L"Back",16,muted);
         }
-        for (int n=p.tab==States && !checkpoint::can_undo()?1:0; n<2; ++n) {
+        for (int n=(p.tab==States && !checkpoint::can_undo()) || p.page==Panel::Shortcuts?1:0; n<2; ++n) {
             bool on=p.tab==States ? p.row==(n?Panel::Resume:Panel::Undo) : p.row==p.size()+n;
             int x=n ? 490 : 333;
             gradient(x,cy-21,140,42,on ? bright : n?0x264b54:0x1c3047,on ? brass : n?0x17333f:0x122136);
             rect(x,cy-21,140,42,on ? cream : n ? 0x68a9a7:0x64748a);
-            label(x+70,cy-1,134,n?L"Resume":p.tab==States?(on && p.armed?L"Confirm undo":L"Undo load"):
-                  p.armed?L"Confirm reset":p.tab==Controls?L"Reset preset":L"Reset tab",
+            label(x+70,cy-1,134,n?(p.page==Panel::Main?L"Resume":L"Back"):p.tab==States?(on && p.armed?L"Confirm undo":L"Undo load"):
+                  p.armed?L"Confirm reset":p.resetLabel(),
                   18,on?ink:n?water:paper,DT_CENTER);
         }
     }
@@ -525,6 +621,7 @@ void Panel::layout(int w,int h) {
 void Panel::clear() {
     if (texture) SDL_DestroyTexture(texture);
     texture=nullptr;
+    if(page!=Main)back();
     cancel();
     axisX=axisY=0;
     preview=armed=false;
@@ -550,23 +647,26 @@ void Panel::show(SDL_Renderer* r,int w,int h) {
     if (dirty) {
         Canvas c(s,width,height());
         if (!c.bits) sat_fatal("Cannot create settings canvas");
-        c.header();
+        c.header(*this);
         c.tabs(*this);
-        if (tab==States) {
+        if(mode==ConfirmQuit)c.quit(*this);
+        else if(mode==ChooseProfile)c.profiles(*this);
+        else if (tab==States) {
             for (int i=0;i<3;++i) c.stateCard(*this,i);
             for (int i=SlotSetting;i<Undo;++i) c.option(*this,i,rowTop(i));
         }
         else {
-            if(tab==Controls)c.controlsHeader(*this);
+            if(controls())c.controlsHeader(*this);
             for(int j=0;j<visible();++j){
                 int i=start()+offset+j,y=rowTop(i);
-                if(grouped() && (i==0 || i==2))c.group(*this,i);
-                if(tab==Controls && i<bindingRow+bindings::Commands)c.binding(*this,i,y);
+                if(grouped() && (i==0 || i==secondGroup()))c.group(*this,i);
+                if(controls())c.binding(*this,i,y);
+                else if(page==Shortcuts)c.shortcut(*this,i,y);
                 else c.option(*this,i,y);
             }
             c.scrollbar(*this);
         }
-        c.footer(*this);
+        if(mode!=ConfirmQuit)c.footer(*this);
         GdiFlush();
         if (small) {
             Canvas thumb(1,tw,th);
@@ -582,6 +682,12 @@ void Panel::show(SDL_Renderer* r,int w,int h) {
     SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r,0,4,14,119);
     SDL_RenderFillRect(r,nullptr);
+    if(mode==ConfirmQuit){
+        SDL_FRect from{(quitX-50)*float(tw)/width,(quitY()-116)*float(th)/height(),428.f*tw/width,202.f*th/height()};
+        SDL_FRect to{rect.x+(quitX-50)*rect.w/width,rect.y+(quitY()-116)*rect.h/height(),428*rect.w/width,202*rect.h/height()};
+        SDL_RenderTexture(r,texture,&from,&to);
+        return;
+    }
     SDL_FRect shade{rect.x+4,rect.y+6,rect.w,rect.h};
     SDL_SetRenderDrawColor(r,0,0,0,145);
     SDL_RenderFillRect(r,&shade);

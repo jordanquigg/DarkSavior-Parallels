@@ -30,6 +30,7 @@ def windows_display():
         (source[source.index("static void events() {"):source.index("void host_pace(")], menu + "\n"),
         ("    audio_silence(kLead);", "    audio_gain();\n    if (checkpoint::loading) return true;\n    audio_silence(kLead);"),
         ("    int queued = SDL_GetAudioStreamQueued", "    if (checkpoint::loading) return;\n    int queued = SDL_GetAudioStreamQueued"),
+        ("void host_audio_report() {", "void host_audio_report() {\n    recording::shutdown();"),
         ("    if (!g_win || !g_paced) return;", "    if (!g_win || !g_paced || checkpoint::loading) return;"),
         ('#include "video.h"', '#include "video.h"\n#include "actions.h"'),
         (source[source.index("static void read_pad() {"):source.index("    if ((b & (B_LEFT | B_RIGHT))")],
@@ -95,7 +96,29 @@ def runtime_files():
     }
     for (;n;--n) crc=t[0][(crc^*p++)&255]^(crc>>8);'''),
         ]),
-        adapt("scsp.cpp", []),
+        # The US driver uses the last four SCSP voices for effects. Tap
+        # their direct sends before adding the shared DSP return and CD.
+        # Never mute slots or change the FM stack, DSP, or saved machine.
+        adapt("scsp.cpp", [
+            ('void scsp_sample(int16_t exts_l, int16_t exts_r, int16_t out[2]) {',
+             'void scsp_sample(int16_t exts_l, int16_t exts_r, int16_t out[2], int16_t* effects) {'),
+            ('    float l = 0, r = 0;', '    float l = 0, r = 0, fx_l = 0, fx_r = 0;'),
+            ('''            l += lv * g_sdl_gain[s.disdl()] * g_pan_l[s.dipan()];
+            r += lv * g_sdl_gain[s.disdl()] * g_pan_r[s.dipan()];''',
+             '''            const float left = lv * g_sdl_gain[s.disdl()] * g_pan_l[s.dipan()];
+            const float right = lv * g_sdl_gain[s.disdl()] * g_pan_r[s.dipan()];
+            l += left;
+            r += right;
+            if (effects && &s >= g_slot + 28) {
+                fx_l += left;
+                fx_r += right;
+            }'''),
+            ('    float mv = g_mvol[g_com[0] & 15];', '''    float mv = g_mvol[g_com[0] & 15];
+    if (effects) {
+        effects[0] = (int16_t)std::clamp((int32_t)(fx_l * mv), -32768, 32767);
+        effects[1] = (int16_t)std::clamp((int32_t)(fx_r * mv), -32768, 32767);
+    }'''),
+        ]),
         adapt("onchip.cpp", []),
         adapt("scudsp.cpp", []),
         adapt("bios.cpp", [
@@ -162,10 +185,22 @@ static uint32_t days_in'''),
             ('#include "third_party/musashi/m68k.h"', '''#include "third_party/musashi/m68k.h"
 void* ds_m68k_data();
 size_t ds_m68k_size();'''),
-            ('#include "sound.h"', '#include "sound.h"\n#include "settings.h"'),
+            ('#include "sound.h"', '''#include "sound.h"
+#include "settings.h"
+#include "recording.h"
+void scsp_sample(int16_t, int16_t, int16_t*, int16_t*);'''),
+            ('void sound_tick() {', '''void sound_tick() {
+    const bool isolate = recording::active && settings::opt[settings::RecordAudio];'''),
+            ('    if (g_audio) host_audio_push(', '''    if (recording::active && !isolate) recording::audio(g_out.data(),g_out.size());
+    if (g_audio) host_audio_push('''),
             ('        scsp_sample(cd[0], cd[1], s);', '''        int volume = settings::opt[settings::Disc];
         if (volume != 100) for (auto& sample : cd) sample = int16_t(sample * volume / 100);
-        scsp_sample(cd[0], cd[1], s);
+        int16_t fx[2];
+        scsp_sample(cd[0], cd[1], s, isolate ? fx : nullptr);
+        if (isolate) {
+            if (settings::opt[settings::Channels]) fx[0] = fx[1] = int16_t((int(fx[0]) + fx[1]) / 2);
+            recording::audio(fx,2);
+        }
         if (settings::opt[settings::Channels]) s[0] = s[1] = int16_t((int(s[0]) + s[1]) / 2);'''),
         ]),
         adapt("smpc.cpp", [
@@ -323,7 +358,8 @@ bool scu_deliver(SH2Context& c) {
             }'''),
         ]),
         adapt("video.cpp", [
-            ('#include "saturn.h"', '#include "saturn.h"\n#include "checkpoint.h"'),
+            ('#include "saturn.h"', '#include "saturn.h"\n#include "checkpoint.h"\n#include "achievements.h"'),
+            ('    ++g_vblanks;', '    ++g_vblanks;\n    achievements::field();'),
             ('bool compose = shot || host_wants_frame();',
              'bool compose = shot || host_wants_frame() || checkpoint::save_at==g_vblanks;'),
             ('    scu_raise(IRQ_VBLANK_IN);', '''    if (checkpoint::save_at==g_vblanks && !checkpoint::save())

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include "checkpoint.h"
+#include "achievements.h"
 #include "saturn.h"
 #include "snapshot.h"
 #include "settings.h"
@@ -28,6 +29,20 @@ static std::string location(int index) {
     return g_cfg.out+"/profile-"+std::to_string(index+1);
 }
 std::string directory() { return location(active_profile); }
+ProfileInfo profile_info(int index) {
+    ProfileInfo info;
+    if(index<0 || index>=profile_count)return info;
+    const auto folder=location(index)+"/";
+    // The picker only counts files. Never mount a bank or decode snapshots
+    // while browsing. The cards check compatibility once the user switches.
+    auto present=[&](const std::string& name){
+        auto flags=GetFileAttributesA((folder+name).c_str());
+        return flags!=INVALID_FILE_ATTRIBUTES && !(flags&FILE_ATTRIBUTE_DIRECTORY);
+    };
+    info.bank=present("backup.bin");
+    for(int n=1;n<=3;++n)info.states+=present("state-"+std::to_string(n)+".dss");
+    return info;
+}
 bool select_profile(int index) {
     if (index<0 || index>=profile_count) return false;
     if (index==active_profile) return true;
@@ -290,6 +305,7 @@ bool recover() {
 }
 
 void loaded() {
+    if (source!=Source::Recovery) achievements::restored();
     if (pending) {
         if (source==Source::Undo) undo.reset();
         else if (source!=Source::Recovery) undo.emplace(std::move(pending->previous));

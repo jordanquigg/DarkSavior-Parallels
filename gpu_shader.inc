@@ -10,7 +10,7 @@ struct Quad {
     uint4 light;
     uint overlap;
     float4 inverseZ;
-    uint replacement;
+    uint reserved;
     uint lightFacing;
     float3 receiver;
 };
@@ -44,7 +44,6 @@ StructuredBuffer<Row> lines:register(t4);
 StructuredBuffer<uint> palette:register(t5);
 Texture2D<float4> planeMap:register(t6);
 Texture2D<float4> skyMap:register(t7);
-StructuredBuffer<uint> artwork:register(t8);
 SamplerState mapSampler:register(s0);
 RWStructuredBuffer<uint> hits:register(u0);
 RWTexture2D<unorm float4> target:register(u1);
@@ -121,37 +120,7 @@ float4 artColour(Quad q,float2 uv,bool world,float sharpness){
     if(s.w*2<dot(w,float4(1,1,1,1)))return 0;
     return float4(s.rgb/s.w,1);
 }
-// RGBA texture replacements pass through the same lighting, depth and
-// colour path as a direct RGB555 texel. Filter premultiplied colours so
-// invisible RGB at a sprite edge cannot introduce a dark fringe.
-float4 packTap(uint base,int2 size,int2 p){
-    p=clamp(p,0,size-1);
-    uint texel=artwork[base+1+p.y*size.x+p.x];
-    float alpha=(texel>>24)/255.0;
-    return float4((uint3(texel,texel>>8,texel>>16)&255)*alpha,alpha);
-}
-uint packPixel(Quad q,float2 uv,int3 light){
-    uint base=q.replacement&0x3fffffffu;
-    uint dims=artwork[base];
-    int2 size=int2(dims&65535,dims>>16);
-    if((q.ctrl&16)!=0)uv.x=1.0-uv.x;
-    if((q.replacement&0x40000000u)!=0)uv.y=(q.ctrl&32)!=0?0.0:1.0;
-    float4 s;
-    [branch] if((q.replacement&0x80000000u)!=0){
-        s=packTap(base,size,int2(uv*size));
-    }else{
-        float2 at=uv*size-0.5;
-        float2 f=frac(at);
-        int2 p=int2(floor(at));
-        s=lerp(lerp(packTap(base,size,p),packTap(base,size,p+int2(1,0)),f.x),
-               lerp(packTap(base,size,p+int2(0,1)),packTap(base,size,p+1),f.x),f.y);
-    }
-    if(s.w<0.5)return 0;
-    int3 rgb=clamp((int3(s.rgb/s.w+0.5)>>3)+light,0,31);
-    return 32768|rgb.x|(rgb.y<<5)|(rgb.z<<10);
-}
 uint actorPixel(Quad q,float2 uv){
-    [branch] if(q.replacement!=0)return packPixel(q,(uv+0.5)/float2(q.w,q.h),0);
     float4 s=artColour(q,uv,false,1);
     // Coverage is tested independently. Keep the original hard silhouette
     // and unpremultiply so no black fringe is introduced over bright water.
@@ -183,7 +152,6 @@ uint worldPixel(Quad q,int2 pos,float2 uv,int3 light){
         footprint=dot(dx,dx)>dot(dy,dy)?dx:dy;
     }
     if((q.ctrl&32)!=0){uv.y=1-uv.y;footprint.y=-footprint.y;}
-    [branch] if(q.replacement!=0)return packPixel(q,uv,light);
     uv=uv*size-0.5;
     float width=length(footprint);
     float4 s;

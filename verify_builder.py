@@ -43,6 +43,8 @@ def inspect(archive, schema=None):
         with ZipFile(io.BytesIO(exe)) as payload:
             require(not any(n.startswith("verify_") or n in {"test_gpu.cpp", "test_menu.cpp", "generate_font.py"}
                             for n in payload.namelist()), "Developer-only files in player compiler")
+            require(not {"texture_pack.h", "texture_hd.h", "texture_guide.inc", "TexturePacks.txt"}.intersection(payload.namelist()),
+                    "Texture preview files in release compiler")
             require({"verify.py", "test_expand.cpp", "test_raster.cpp", "test_resume.cpp"} <= set(payload.namelist()),
                     "Missing mandatory build checks")
             require(payload.namelist() == list(worker_sources()) and payload.testzip() is None, "Unexpected resources")
@@ -57,6 +59,8 @@ def inspect(archive, schema=None):
     require(".cue" in profile["inputs"][0]["label"].lower(), "CUE sheet would lose CD audio")
     require(profile["inputs"][0]["check"] == {"iso9660": "0BOOT.BIN"}, "Wrong game check")
     keys = [key for setting in profile["settings"] for key in setting["defaults"]]
+    require("Video/texture_pack" not in keys and "mods" not in profile["folders"] and
+            all(a["id"] != "textures" for a in profile["actions"]), "Texture preview exposed by launcher")
     require(len(keys) == len(set(keys)) and {"Video/motion_rate", "Audio/cd_volume"} <= set(keys),
             "Missing or overlapping launcher controls")
     require(profile["start"]["opens"] == "game" and not profile["prepare"].get("keeps_copy"), "Incorrect setup semantics")
@@ -117,9 +121,22 @@ def exercise(archive, profile, image=None):
             require(Path(item.replace("{data}", str(data))).is_file(), f"Missing {item}")
         require(not (install / "PC").exists() and not (install / ".parallels").exists(), "Data in the installation")
         pc = data / "PC"
+        player=(pc / "DarkSavior.exe").read_bytes()
+        for label in ("Frame rate", "Step smoothing", "When unfocused", "PC shortcuts", "Capture"):
+            require(label.encode("utf-16le") in player, f"Missing menu item {label}")
+        for marker in ("Use texture pack", "texture_pack", "Parallels HD", "DSART4X1"):
+            require(all(marker.encode(enc) not in player for enc in ("utf-8","utf-16le")),
+                    "Development assets or settings found in the player")
+        require(not (pc / "Textures").exists(), "Fresh release created a texture pack folder")
+        require("Use texture pack" not in (pc / "Controls.txt").read_text(encoding="utf-8"),
+                "Release controls mention private settings")
         require(Path((pc / "disc.txt").read_text(encoding="utf-8").strip()) == image, "Wrong disc selected")
         run("start", image, 0, ["--headless", "--vblanks", "4"])
-        (pc / "settings.ini").write_text("[Video]\nfullscreen=0\naspect=5\n[Audio]\ncd_volume=65\n")
+        (pc / "settings.ini").write_text("[Video]\nfullscreen=0\naspect=5\ntexture_pack=1\n[Audio]\ncd_volume=65\n")
+        # Old installations can contain artwork and player-written notes.
+        (pc / "Textures").mkdir()
+        notes = pc / "Textures/Readme.txt"
+        notes.write_bytes(b"keep my notes")
         (pc / "saves/state-1.dss").write_bytes(b"private test fixture")
         for item in profile["saves"][:-1]:
             file = Path(item.replace("{data}", str(data)))
@@ -127,7 +144,7 @@ def exercise(archive, profile, image=None):
             file.write_bytes(b"save test fixture")
         def fingerprints():
             files = [pc / n for n in ("disc.txt", "DarkSavior.exe", "SDL3.dll", "settings.ini", "parallels.json")]
-            return {p: hashlib.sha256(p.read_bytes()).digest() for p in files + list((pc / "saves").rglob("*")) if p.is_file()}
+            return {p: hashlib.sha256(p.read_bytes()).digest() for p in files + [notes] + list((pc / "saves").rglob("*")) if p.is_file()}
         original = fingerprints()
         run("prepare", broken, 2)
         repeat = run("prepare", image, 0)

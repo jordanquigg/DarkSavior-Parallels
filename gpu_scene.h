@@ -30,7 +30,7 @@ struct Quad {
     unsigned light[4];
     unsigned overlap=0; // Actor bit, or mask of actors reversing order with this face.
     std::array<float,4> inverse{}; // 1/Z at each corner of an opaque world face
-    unsigned replacement=0; // GPU-only offset into the local texture pack
+    unsigned reserved=0; // Keep the draw-command layout stable.
     unsigned lightFacing=32; // 0..63, neutral at 32. Independent of sprite Gouraud colours.
     float receiver[3]{}; // Reciprocal distance as a function of pixel x,y for lighting only.
 };

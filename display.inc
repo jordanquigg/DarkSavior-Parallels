@@ -8,12 +8,16 @@
 #include "colour.h"
 #include "world_view.h"
 #include "dialogue.h"
+#include "recording.h"
+#include "achievements.h"
 #include <cmath>
 namespace ui = settings;
 static SDL_Window* g_win;
 static SDL_Gamepad* g_pad;
 static SDL_Renderer* renderer;
-static SDL_Texture *image, *scan;
+static SDL_Texture *image;
+// Keep the monitor and fixed-size video masks separate when their heights differ.
+static struct ScanMask { SDL_Texture* texture; int rows; } scanMasks[2];
 static SDL_Texture *enhanced;
 static SDL_AudioStream* g_audio;
 static uint16_t g_buttons, blocked;
@@ -23,7 +27,7 @@ static Clock::time_point g_base;
 static bool g_paced, inactive;
 static ui::Panel panel;
 static std::string configPath;
-static bool menuOpen, needsSave, captureDisplay, captureGuide;
+static bool menuOpen, needsSave, captureDisplay;
 static gpu::TextureFilters textureFilters;
 static bool resumePrompt;
 static Uint64 toastUntil, confirmUntil, previewUntil;
@@ -37,7 +41,9 @@ static void audio_silence(int frames);
 static void save_shot();
 extern void ds_offset_clock(int64_t ns);
 extern void ds_limit_queue(SDL_Renderer*);
-extern bool ds_open_textures();
+extern bool ds_open_recordings(const std::string&);
+extern bool ds_open_screenshots(const std::string&);
+static std::string recording_root() { return g_cfg.out=="saves" ? "." : g_cfg.out; }
 
 bool host_wants_frame() { return g_win && !checkpoint::loading; }
 
@@ -85,20 +91,13 @@ static void setup_gpu() {
     gpu::configure(renderer,ui::opt[ui::Resolution]!=0);
     if(ui::opt[ui::Resolution] && !gpu::available()) {
         notice(L"Direct3D 11 unavailable. Using native graphics.",4000);
-        ui::opt[ui::Resolution]=0;
-        ui::opt[ui::CameraDistance]=0;
-        ui::opt[ui::MotionRate]=0;
-        ui::opt[ui::Transparency]=0;
-        const bool expanded=ui::opt[ui::HD2D]==hd2d::Custom;
-        ui::opt[ui::HD2D]=hd2d::Off;
-        if(expanded && panel.tab==ui::Video){
-            if(panel.row>=ui::Textures-ui::Fullscreen)panel.row-=hd2d::Count;
-            else panel.row=std::min(panel.row,int(ui::HD2D-ui::Fullscreen));
+        ui::opt.use_software();
+        if(panel.tab==ui::Video){
+            if(panel.page==ui::Panel::Effects)panel.back();
+            panel.row=std::min(panel.row,panel.size()-1);
             panel.drag=-1;
             panel.reveal();
         }
-        ui::opt[ui::Textures]=0;
-        if(ui::opt[ui::Aspect]>=5)ui::opt[ui::Aspect]=2;
     }
     frame_view();
 }
@@ -112,6 +111,8 @@ bool host_open() {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) sat_note("Audio unavailable: %s", SDL_GetError());
     configPath = g_cfg.out == "saves" ? "settings.ini" : g_cfg.out + "/settings.ini";
     ui::opt.load(configPath);
+    CdTrack tracks[2]{};
+    panel.hasDiscAudio=cdrom_tracks(tracks,2)>1 && tracks[1].ctrladr==1;
     stair_camera::set_level(stair_camera::Level(ui::opt[ui::StairCamera]));
     if (checkpoint::loading) ui::opt[ui::QuickSlot]=checkpoint::slot-1;
     else checkpoint::slot=ui::opt[ui::QuickSlot]+1;
@@ -159,8 +160,6 @@ static void scale2x(const Frame& f, uint32_t* out) {
 
 static void upload(const Frame& original) {
     dialogue::upload(renderer,original,ui::opt[ui::HDDialogue]!=0);
-    textureFilters.pack=ui::opt[ui::Textures];
-    textureFilters.guide=captureGuide;
     enhanced=gpu::present(ui::opt[ui::Resolution],requestedBorder,
                           ui::opt[ui::Brightness],ui::opt[ui::Filter],ui::opt[ui::CameraDistance],
                           ui::opt[ui::MotionRate]!=0,ui::opt[ui::Transparency]!=0,
@@ -226,7 +225,7 @@ static void scanlines(const SDL_FRect& area, int rows) {
     int level = ui::opt[ui::Lines];
     int h = int(std::round(area.h));
     if (!level || h < rows*2) return;
-    static int previousRows;
+    auto& [scan,previousRows]=scanMasks[SDL_GetRenderTarget(renderer)!=nullptr];
     if (!scan || scan->h != h || previousRows != rows) {
         if (scan) SDL_DestroyTexture(scan);
         scan = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 1, h);
@@ -258,16 +257,41 @@ static void draw_picture(const SDL_FRect& area) {
     dialogue::draw(renderer,area,visible_border(),ui::opt[ui::Brightness],ui::opt[ui::Colour]);
 }
 
-static void draw_display() {
-    int w, h;
-    if (!SDL_GetCurrentRenderOutputSize(renderer, &w, &h) || w <= 0 || h <= 0) return;
-    auto area = picture(w, h, *g_last);
+static void draw_game(int w,int h) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     if(!ui::draw_startup(renderer,w,h,*g_last)){
+        auto area=picture(w,h,*g_last);
         draw_picture(area);
         scanlines(area, g_last->h);
     }
+}
+
+static bool save_display(bool original=false) {
+    auto path=g_cfg.out+(original?"/shot-":"/display-")+std::to_string(sat_vblanks())+".png";
+    // SDL only reads these pixels before the temporary wrapper is destroyed.
+    SDL_Surface* surface=original ?
+        SDL_CreateSurfaceFrom(g_last->w,g_last->h,SDL_PIXELFORMAT_XRGB8888,
+                              const_cast<uint32_t*>(g_last->px.data()),g_last->w*4) :
+        SDL_RenderReadPixels(renderer,nullptr);
+    bool saved=surface && SDL_SavePNG(surface,path.c_str());
+    if(saved)sat_note("picture saved: %s",path.c_str());
+    else sat_note("Cannot save picture: %s",SDL_GetError());
+    if(surface)SDL_DestroySurface(surface);
+    return saved;
+}
+static void capture_paused_game() {
+    const bool original=!ui::opt[ui::Capture];
+    int w,h;
+    bool ok=original || (SDL_GetCurrentRenderOutputSize(renderer,&w,&h) && w>0 && h>0);
+    if(ok && !original)draw_game(w,h);
+    panel.shotResult=ok && save_display(original)?L"Screenshot saved.":L"Could not save screenshot.";
+    panel.dirty=true;
+}
+static void draw_display() {
+    int w, h;
+    if (!SDL_GetCurrentRenderOutputSize(renderer, &w, &h) || w <= 0 || h <= 0) return;
+    draw_game(w,h);
     if (menuOpen && !panel.preview) panel.show(renderer, w, h);
     if (resumePrompt || SDL_GetTicks()<toastUntil)
         ui::banner(renderer,w,h,toastText);
@@ -278,20 +302,10 @@ static void draw_display() {
         ui::banner(renderer,w,h,std::wstring(item.name)+L"   \u00b7   "+setting);
     }
     if (captureDisplay) {
-        auto path = g_cfg.out + "/display-" + std::to_string(sat_vblanks()) + ".png";
-        SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
-        if (surface && SDL_SavePNG(surface, path.c_str())) {
-            sat_note("picture saved: %s", path.c_str());
-            if(captureGuide && enhanced && (!menuOpen || panel.preview)){
-                const auto n=sat_vblanks();
-                if(gpu::inspect_textures(g_cfg.out,n,area,w,h))
-                    notice(L"Texture guide saved   \u00b7   textures-"+std::to_wstring(n)+L".html");
-                else notice(L"No texture guide available for this frame");
-            }
-        }else sat_note("Cannot save picture: %s", SDL_GetError());
-        if (surface) SDL_DestroySurface(surface);
-        captureDisplay=captureGuide=false;
+        save_display();
+        captureDisplay=false;
     }
+    if(!menuOpen)recording::indicator(renderer,w,h);
     SDL_RenderPresent(renderer);
 }
 
@@ -311,7 +325,7 @@ void host_present(const Frame& frame) {
         }
         ui::clear_startup();
         confirmUntil=0;
-        captureDisplay=captureGuide=false;
+        captureDisplay=false;
         const auto source=checkpoint::source;
         const bool failed=source==checkpoint::Source::Recovery;
         if (!failed) {
@@ -323,7 +337,8 @@ void host_present(const Frame& frame) {
                      std::to_wstring(checkpoint::slot)+L" loaded";
         if (source==checkpoint::Source::Undo) message=L"Load undone";
         if (failed) message=L"State rejected. Current game kept.";
-        if (resumePrompt) message+=L"   \u00b7   Space or A to resume";
+        if (resumePrompt) message+=ui::opt.recordShortcut()
+            ? L"   \u00b7   Space/A play   \u00b7   F8 record" : L"   \u00b7   Space or A to resume";
         notice(std::move(message),resumePrompt ? 0 : failed ? 2700 : 1200);
         if (g_audio) {
             SDL_ClearAudioStream(g_audio);
@@ -340,5 +355,12 @@ void host_present(const Frame& frame) {
         g_base = Clock::now() - std::chrono::nanoseconds(sat_now());
     }
     events(loaded);
+    if (!menuOpen && !resumePrompt && SDL_GetTicks()>=toastUntil) {
+        if (const auto title=achievements::next_notice())
+            notice(std::wstring(L"Achievement test   \u00b7   ")+title,3000);
+    }
+    // One clean video frame per guest field. Paused redraws, F12 and the
+    // PC interface never advance or appear in a recording.
+    if(recording::active)recording::video(renderer,draw_game);
     draw_display();
 }

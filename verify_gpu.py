@@ -21,6 +21,14 @@ MARGIN = (WIDE - 352) // 2
 WIDTHS = {5: WIDE, 6: 616, 7: 940}
 
 
+def write_video(out, settings):
+    """Keep reference captures independent of the player's first-run presentation."""
+    values = dict(fullscreen="0", camera_distance="0", hd_dialogue="0", hd2d="0")
+    values.update(line.split("=", 1) for line in settings.splitlines() if "=" in line)
+    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n" +
+                                    "".join(f"{k}={v}\n" for k, v in values.items()))
+
+
 def rows(path, width, height):
     data = path.read_bytes()
     require(struct.unpack_from(">II", data, 16) == (width, height), f"Unexpected resolution at {path}")
@@ -119,7 +127,7 @@ def check_hd2d(root, exe, state, scene):
     out=root/("hd2d-"+scene)
     out.mkdir()
     shutil.copyfile(state,out/"state-1.dss")
-    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
+    write_video(out, "aspect=5\nvsync=0\n"
         f"internal_resolution={scale}\nfilter={filter_id}\nmotion_rate=1\ntrue_transparency=1\nhd_dialogue=1\n")
     env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_HD2D="1",DS_TEST_SLIDERS="1")
     with (out/"test.log").open("wb") as log:
@@ -198,7 +206,7 @@ def check_port(root, exe, state):
         out = root/name
         out.mkdir()
         shutil.copyfile(state, out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\n"
+        write_video(out, "aspect=5\n"
             f"internal_resolution=4\nvsync=0\ncamera_distance={distance}\nmotion_rate={motion}\n")
         args = [exe,"--out",out,"--restore-slot","1","--vblanks","2013","--checkpoint-at","2011",
                 "--shot",",".join(map(str,fields)),"--input","1970:UP" if walk else "1970:"]
@@ -286,7 +294,7 @@ def check_bridge(root, exe, state):
         out = root/name
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
+        write_video(out,
             f"aspect={aspect}\ninternal_resolution={4 if hd else 1}\nvsync=0\ncamera_distance={distance}\nmotion_rate=1\n")
         args = [exe,"--out",out,"--restore-slot","1","--vblanks","2041","--checkpoint-at","2039",
                 "--shot",",".join(map(str,fields)),"--input","1932:UP,2000:LEFT"]
@@ -335,7 +343,7 @@ def check_lava(root, exe, state):
         out = root/f"mine-{smooth}"
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\n"
+        write_video(out, "aspect=5\n"
             f"vsync=0\ninternal_resolution=4\nmotion_rate=1\nsmooth_backgrounds={smooth}\n")
         with (out/"test.log").open("wb") as log:
             subprocess.run([exe,"--out",out,"--restore-slot","1","--input","403750:LEFT",
@@ -382,7 +390,7 @@ def check_drizzit(root, exe, state):
         out=root/f"drizzit-{original}"
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
+        write_video(out, "aspect=5\nvsync=0\n"
             "internal_resolution=4\ncamera_distance=2\nmotion_rate=1\nfilter=2\nhd2d=2\nhd_dialogue=1\n")
         env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_DIALOGUE="1",DS_GPU_TRACE="1")
         if original:
@@ -421,7 +429,7 @@ def check_lift(root, exe, state):
     out=root/"shaft"
     out.mkdir()
     shutil.copyfile(state,out/"state-1.dss")
-    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\nvsync=0\n"
+    write_video(out, "aspect=5\nvsync=0\n"
         "internal_resolution=1\ncamera_distance=0\nmotion_rate=1\nfilter=0\nhd2d=0\n")
     with (out/"test.log").open("wb") as log:
         subprocess.run([exe,"--out",out,"--restore-slot","1","--input","488864:UP,488948:,490016:RIGHT+DOWN,490068:",
@@ -474,7 +482,7 @@ def check_planes(root, exe, deck=None):
         out = root/f"{name}-{rate}"
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\n"
+        write_video(out, "aspect=5\n"
             f"internal_resolution=4\nvsync=0\ncamera_distance=2\nmotion_rate={rate}\ntrue_transparency=1\n")
         args = [exe,"--out",out,"--restore-slot","1","--vblanks",str(fields[-1]+6),
                 "--checkpoint-at",str(fields[-1]+3),"--shot",",".join(map(str,fields))]
@@ -523,7 +531,7 @@ def check_gate(root, exe, state):
         out = root/f"gate-{aspect}"
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
+        write_video(out,
             f"aspect={aspect}\ninternal_resolution=4\nvsync=0\ncamera_distance=2\nmotion_rate=1\n")
         args = [exe,"--out",out,"--restore-slot","1","--vblanks","22737",
                 "--shot",",".join(map(str,fields)),"--input","22708:RIGHT","--checkpoint-at","22735"]
@@ -566,7 +574,7 @@ def check_gate_doors(root,exe,state):
         out.mkdir()
         shutil.copyfile(state,out/"state-1.dss")
         (out/"positions.txt").write_text("22714 260 384 382\n")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
+        write_video(out,
             f"aspect={aspect}\ninternal_resolution=2\nvsync=0\ncamera_distance=2\nmotion_rate=1\nhd2d=2\n")
         args=[exe,"--out",out,"--restore-slot","1","--vblanks","22834","--checkpoint-at","22832",
               "--input","22730:LEFT,22764:,22774:RIGHT,22822:","--shot",",".join(map(str,fields))]
@@ -612,7 +620,7 @@ def overlap_frames(root,exe,state,name,fields,keys,*,distance=2,rate=1):
     out = root/name
     out.mkdir()
     shutil.copyfile(state,out/"state-1.dss")
-    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\naspect=5\n"
+    write_video(out, "aspect=5\n"
         f"internal_resolution=2\nvsync=0\ncamera_distance={distance}\nmotion_rate={rate}\n")
     args = [exe,"--out",out,"--restore-slot","1","--vblanks",str(max(fields)+4),
             "--shot",",".join(map(str,fields)),"--input",keys]
@@ -674,6 +682,48 @@ def check_cabinet(root,exe,state):
     print("PASS. Garian stays in front of the cabinet on the bed.")
 
 
+def check_arrival(root,exe,state):
+    # Jump at the recessed opening on the ship. At the top of the jump
+    # the hull's angled lintel used to erase Garian's hair completely.
+    fields=(4160,4164,4168)
+    for distance,rate in ((0,0),(2,1)):
+        frames=overlap_frames(root,exe,state,f"arrival-{distance}",fields,
+                              "4132:LEFT+C,4146:LEFT+B+C,4180:LEFT+C",distance=distance,rate=rate)
+        for n,image in zip(fields,frames):
+            hair=sum(row[x*3]>=200 and row[x*3+1]>=120 and row[x*3+2]<100
+                     for row in image[130:199] for x in range(399,454))
+            require(hair>55,f"Hull covers Garian at {n}, camera {distance} ({hair} hair pixels)")
+    print("PASS. Garian stays visible at the recessed ship opening during a jump.")
+
+
+def check_port_door(root,exe,state):
+    # The model includes the walls and both railings. Jump just outside
+    # the threshold, inside the model bounds but in front of the lintel.
+    fields=(2220,2224,2228,2232)
+    for distance,rate in ((0,0),(2,1)):
+        frames=overlap_frames(root,exe,state,f"port-door-{distance}",fields,
+                              "2204:B,2244:",distance=distance,rate=rate)
+        for n,image in zip(fields,frames):
+            hair=sum(row[x*3]>=200 and row[x*3+1]>=120 and row[x*3+2]<100
+                     for row in image[137:193] for x in range(398,454))
+            require(hair>160,f"Door covers Garian at {n}, camera {distance} ({hair} hair pixels)")
+    print("PASS. Garian clears the brickwork above the port doorway.")
+
+
+def check_port_pipes(root,exe,state):
+    # Jump from the ship's grate beside the upright pipes. Their orange
+    # caps used to erase the dark outline on the left side of the head.
+    fields=(2204,2206,2208,2210)
+    for distance,rate in ((0,0),(2,1)):
+        frames=overlap_frames(root,exe,state,f"port-pipes-{distance}",fields,
+                              "2162:UP+RIGHT+C,2188:RIGHT+B+C,2238:",distance=distance,rate=rate)
+        for n,image in zip(fields,frames):
+            outline=sum(tuple(row[x*3:x*3+3])==(32,24,24)
+                        for row in image[137:193] for x in range(398,430))
+            require(outline>110,f"Pipe cap covers Garian at {n}, camera {distance} ({outline} pixels)")
+    print("PASS. The pipe cap stays behind Garian during the jump off the grate.")
+
+
 def check_arch(root,exe,state):
     # Jump straight up in front of a multisection wall. The arch used to
     # hide the head on ascent and descent and cover the chest at the apex.
@@ -729,7 +779,7 @@ def check_dma(root,exe,state):
     out=root/"dma"
     out.mkdir()
     shutil.copyfile(state,out/"state-1.dss")
-    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\n"
+    write_video(out, "vsync=0\n"
                                     "internal_resolution=1\naspect=5\nmotion_rate=0\n")
     args=[exe,"--out",out,"--restore-slot","1","--shot","76592,76815,76899,77029,77115",
           "--vblanks","77120","--input","76850:PAD_A,76856:,76878:PAD_A,76884:"]
@@ -752,7 +802,7 @@ def check_crossing(root, exe, state):
     out=root/"crossing"
     out.mkdir()
     shutil.copyfile(state,out/"state-1.dss")
-    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\nmotion_rate=0\n"
+    write_video(out, "vsync=0\nmotion_rate=0\n"
                                     "aspect=5\ninternal_resolution=2\ntrue_transparency=1\n")
     walk=["--restore-slot","1","--input","69479:UP+RIGHT,69518:,69521:DOWN+LEFT,69582:",
           "--vblanks","69588","--checkpoint-at","69585"]
@@ -852,7 +902,7 @@ def check_dialogue(root, exe, states):
             out.mkdir()
             paths.append(out)
             shutil.copyfile(states/name/"state-1.dss", out/"state-1.dss")
-            (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\nmotion_rate=0\n"
+            write_video(out, "vsync=0\nmotion_rate=0\n"
                 f"aspect={5 if scale else 1}\ninternal_resolution={scale}\nhd_dialogue={hd}\n")
             args=[exe,"--out",out,"--restore-slot","1","--input",keys,"--shot",",".join(map(str,fields)),
                   "--vblanks",str(max(fields)+6),"--checkpoint-at",str(max(fields)+3)]
@@ -898,6 +948,9 @@ def main():
     parser.add_argument("--basin-state",type=Path,help="Check the basin with a private US field 45525 state")
     parser.add_argument("--bed-state",type=Path,help="Check the wall cabinet with a private US field 52729 state")
     parser.add_argument("--arch-state",type=Path,help="Jump at the doorway with a private US field 55011 state")
+    parser.add_argument("--arrival-state",type=Path,help="Jump at the ship exit with a private US field 4130 state")
+    parser.add_argument("--port-door-state",type=Path,help="Jump at the blue shutters with a private US field 2201 state")
+    parser.add_argument("--port-pipes-state",type=Path,help="Jump from the ship grate with a private US field 2160 state")
     parser.add_argument("--log-state",type=Path,help="Check moving platforms with a private US field 59697 state")
     parser.add_argument("--street-state",type=Path,help="Check the café street fight with a private US field 35367 state")
     parser.add_argument("--backgrounds",action="store_true",help="Check the glass walkway and tower in the US title demo")
@@ -934,6 +987,12 @@ def main():
         check_cabinet(root,exe,args.bed_state)
     if args.arch_state:
         check_arch(root,exe,args.arch_state)
+    if args.arrival_state:
+        check_arrival(root,exe,args.arrival_state)
+    if args.port_door_state:
+        check_port_door(root,exe,args.port_door_state)
+    if args.port_pipes_state:
+        check_port_pipes(root,exe,args.port_pipes_state)
     if args.log_state:
         check_logs(root,exe,args.log_state)
     if args.street_state:
@@ -964,7 +1023,7 @@ def main():
         out.mkdir()
         # Only the private GPU host can disable automatic corrections.
         baseline="map_crossings=0\nsmooth_backgrounds=0\n" if original else ""
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\n"
+        write_video(out,
             f"aspect={5 if scale else 2}\ninternal_resolution={scale}\nvsync=0\n"
             f"camera_distance={2 if scale and (paced or compare or (alpha and motion)) else 0}\n"
             f"motion_rate={motion}\ntrue_transparency={int(alpha or (paced and scale > 0))}\n"+baseline)

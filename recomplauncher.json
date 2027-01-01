@@ -3,6 +3,144 @@
   "format": 1,
   "name": "Dark Savior: Parallels",
   "repo": "jordanquigg/DarkSavior-Parallels",
+  "achievements": [
+    {
+      "id": 1,
+      "title": "Beyond the Cabin",
+      "description": "Finish the ship prologue and enter a Parallel.",
+      "points": 5,
+      "event": "prologue_committed",
+      "icon": "anchor",
+      "type": "progression"
+    },
+    {
+      "id": 2,
+      "title": "Message in a Bottle",
+      "description": "Pick up a bottle aboard the ship before the prologue ends.",
+      "points": 5,
+      "event": "ship_bottle",
+      "icon": "gift",
+      "type": "missable"
+    },
+    {
+      "id": 3,
+      "title": "Landfall",
+      "description": "Take your first steps on the dock at Jailer’s Port.",
+      "points": 5,
+      "event": "port_landing",
+      "icon": "steps"
+    },
+    {
+      "id": 4,
+      "title": "Alive and Kicking",
+      "description": "Capture an opponent in a story battle.",
+      "points": 10,
+      "event": "story_capture",
+      "icon": "target"
+    },
+    {
+      "id": 5,
+      "title": "Exit Strategy",
+      "description": "Earn the Emergency Exit Key in the fight with Dunbar.",
+      "points": 10,
+      "event": "dunbar_key",
+      "icon": "key"
+    },
+    {
+      "id": 6,
+      "title": "One Good Turn",
+      "description": "Trade a bottle for the Sword Power bracelet.",
+      "points": 10,
+      "event": "bracelet_trade",
+      "icon": "sword",
+      "type": "missable"
+    },
+    {
+      "id": 7,
+      "title": "Handle With Care",
+      "description": "Capture BIOS-26.",
+      "points": 25,
+      "event": "bios26_captured",
+      "icon": "shield",
+      "type": "missable"
+    },
+    {
+      "id": 8,
+      "title": "Inside Job",
+      "description": "Gain entry to JLO Headquarters.",
+      "points": 10,
+      "event": "hq_entered",
+      "icon": "map"
+    },
+    {
+      "id": 9,
+      "title": "A Friend in Need",
+      "description": "Free Drizzit from the torture chamber.",
+      "points": 10,
+      "event": "drizzit_freed",
+      "icon": "heart"
+    },
+    {
+      "id": 10,
+      "title": "Low Tide",
+      "description": "Defeat the copper statue and drain the pool in Copper Castle.",
+      "points": 10,
+      "event": "copper_drained",
+      "icon": "castle"
+    },
+    {
+      "id": 11,
+      "title": "First Light",
+      "description": "Reach the ending of Parallel 1.",
+      "points": 25,
+      "event": "parallel_1_clear",
+      "icon": "sun",
+      "type": "win"
+    },
+    {
+      "id": 12,
+      "title": "Second Sight",
+      "description": "Reach the ending of Parallel 2.",
+      "points": 25,
+      "event": "parallel_2_clear",
+      "icon": "moon",
+      "type": "win"
+    },
+    {
+      "id": 13,
+      "title": "Third Time Around",
+      "description": "Finish Parallel 3.",
+      "points": 25,
+      "event": "parallel_3_clear",
+      "icon": "hourglass"
+    },
+    {
+      "id": 14,
+      "title": "Across the Divide",
+      "description": "Reach the ending of Parallel 4.",
+      "points": 25,
+      "event": "parallel_4_clear",
+      "icon": "crown",
+      "type": "win"
+    },
+    {
+      "id": 15,
+      "title": "The Final Bell",
+      "description": "Complete Parallel 5.",
+      "points": 25,
+      "event": "parallel_5_clear",
+      "icon": "swords"
+    },
+    {
+      "id": 16,
+      "title": "No Scratches",
+      "description": "Win a story battle without taking damage.",
+      "points": 10,
+      "event": "clean_battle",
+      "icon": "sparkles",
+      "bonus": true
+    }
+  ],
   "inputs": [
     {
       "id": "game",
@@ -33,11 +171,9 @@
     "{data}/PC/settings.ini"
   ],
   "folders": {
-    "mods": [{ "path": "{data}/PC/Textures" }],
     "player": [{ "path": "{data}/PC" }]
   },
   "actions": [
-    { "id": "textures", "label": "Open Textures folder", "open": "mods" },
     { "id": "player", "label": "Open player folder", "open": "player" }
   ],
   "config": [
@@ -46,7 +182,7 @@
   "settings": [
     {
       "id": "fullscreen", "group": "Video", "label": "Display mode",
-      "defaults": { "Video/fullscreen": "0" },
+      "defaults": { "Video/fullscreen": "1" },
       "choices": [
         { "label": "Windowed", "set": { "Video/fullscreen": "0" } },
         { "label": "Fullscreen", "set": { "Video/fullscreen": "1" } }
@@ -54,8 +190,8 @@
     },
     {
       "id": "aspect", "group": "Video", "label": "Aspect ratio",
-      "help": "Wider views enable the GPU for 3D scenes. Movies keep their original framing.",
-      "defaults": { "Video/aspect": "0" },
+      "help": "Widescreen and ultrawide require GPU rendering.",
+      "defaults": { "Video/aspect": "5" },
       "choices": [
         { "label": "Original NTSC", "set": { "Video/aspect": "0" } },
         { "label": "4:3", "set": { "Video/aspect": "1" } },
@@ -69,8 +205,8 @@
     },
     {
       "id": "resolution", "group": "Video", "label": "Internal resolution",
-      "help": "Widescreen, 60 FPS motion, transparency, camera distance and HD-2D enable GPU 1× or higher.",
-      "defaults": { "Video/internal_resolution": "0" },
+      "help": "Try GPU 2× on slower PCs. Software 1× uses native graphics.",
+      "defaults": { "Video/internal_resolution": "4" },
       "choices": [
         { "label": "Software 1×", "set": { "Video/internal_resolution": "0" } },
         { "label": "GPU 1×", "set": { "Video/internal_resolution": "1" } },
@@ -80,17 +216,17 @@
       ]
     },
     {
-      "id": "motion", "group": "Video", "label": "3D motion",
-      "help": "Smooth compatible 3D scenes without speeding up gameplay. Original movies and sprite animations keep their timing.",
-      "defaults": { "Video/motion_rate": "0" },
+      "id": "motion", "group": "Video", "label": "Frame rate",
+      "help": "60 FPS applies to 3D scenes.",
+      "defaults": { "Video/motion_rate": "1" },
       "choices": [
         { "label": "Original", "set": { "Video/motion_rate": "0" } },
         { "label": "60 FPS", "set": { "Video/motion_rate": "1" } }
       ]
     },
     {
-      "id": "transparency", "group": "Video", "label": "True transparency",
-      "defaults": { "Video/true_transparency": "0" },
+      "id": "transparency", "group": "Video", "label": "Transparency",
+      "defaults": { "Video/true_transparency": "1" },
       "choices": [
         { "label": "Original mesh", "set": { "Video/true_transparency": "0" } },
         { "label": "Blended", "set": { "Video/true_transparency": "1" } }
@@ -98,8 +234,8 @@
     },
     {
       "id": "hd2d", "group": "Video", "label": "HD-2D",
-      "help": "Light and Full add scene lighting. Choose Custom to tune individual effects in F1 under Video.",
-      "defaults": { "Video/hd2d": "0" },
+      "help": "Tune Custom effects in F1 under Video.",
+      "defaults": { "Video/hd2d": "2" },
       "choices": [
         { "label": "Off", "set": { "Video/hd2d": "0" } },
         { "label": "Light", "set": { "Video/hd2d": "1" } },
@@ -108,8 +244,8 @@
       ]
     },
     {
-      "id": "dialogue", "group": "Video", "label": "Dialogue font",
-      "defaults": { "Video/hd_dialogue": "0" },
+      "id": "dialogue", "group": "Game", "label": "Dialogue font",
+      "defaults": { "Video/hd_dialogue": "1" },
       "choices": [
         { "label": "Original", "set": { "Video/hd_dialogue": "0" } },
         { "label": "HD", "set": { "Video/hd_dialogue": "1" } }
@@ -117,8 +253,8 @@
     },
     {
       "id": "distance", "group": "Game", "label": "Camera distance",
-      "help": "Pull the camera back while exploring. Battles keep the original framing.",
-      "defaults": { "Video/camera_distance": "0" },
+      "help": "Applies during exploration.",
+      "defaults": { "Video/camera_distance": "2" },
       "choices": [
         { "label": "Original", "set": { "Video/camera_distance": "0" } },
         { "label": "+10%", "set": { "Video/camera_distance": "1" } },
@@ -128,7 +264,8 @@
       ]
     },
     {
-      "id": "camera", "group": "Game", "label": "Stair camera smoothing",
+      "id": "camera", "group": "Game", "label": "Step smoothing",
+      "help": "Smooths the camera on stairs and uneven ground.",
       "defaults": { "Video/stair_smoothing": "2" },
       "choices": [
         { "label": "Off", "set": { "Video/stair_smoothing": "0" } },
@@ -154,7 +291,7 @@
     },
     {
       "id": "pause_on_load", "group": "Save / Load", "label": "Pause after loading",
-      "help": "Wait for A, Space, Enter or a click after loading a save state.",
+      "help": "Resume with A, Space, Enter or a click.",
       "defaults": { "Saves/pause_on_load": "0" },
       "choices": [
         { "label": "Off", "set": { "Saves/pause_on_load": "0" } },
@@ -168,7 +305,7 @@
     },
     {
       "id": "cd_audio", "group": "Audio", "label": "CD audio volume",
-      "help": "Controls the second track when playing from a .cue sheet.",
+      "help": "Separate disc track only.",
       "defaults": { "Audio/cd_volume": "100" },
       "slider": { "key": "Audio/cd_volume", "min": 0, "max": 100, "step": 5, "format": "%.0f" }
     }

@@ -8,6 +8,8 @@ namespace checkpoint {
 // All snapshots are taken at VBlank-IN, after composition and before its IRQ.
 extern int slot;
 inline constexpr int profile_count=5;
+struct ProfileInfo { int states=0; bool bank=false; };
+ProfileInfo profile_info(int index);
 extern int requested_profile;
 std::string directory();
 bool select_profile(int index);

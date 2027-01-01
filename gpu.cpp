@@ -10,7 +10,6 @@
 #include "gpu.h"
 #include "colour.h"
 #include "gpu_scene.h"
-#include "texture_pack.h"
 #include "dialogue.h"
 #include "saturn.h"
 #include <algorithm>
@@ -60,8 +59,8 @@ struct Input {
         return SUCCEEDED(dev->CreateBuffer(&desc,nullptr,&buffer)) &&
                SUCCEEDED(dev->CreateShaderResourceView(buffer.Get(),nullptr,&view));
     }
-    void send(ID3D11DeviceContext* ctx,const void* src,UINT bytes){
-        const D3D11_BOX box{0,0,0,bytes,1,1};
+    void send(ID3D11DeviceContext* ctx,const void* src,UINT bytes,UINT offset=0){
+        const D3D11_BOX box{offset,0,0,offset+bytes,1,1};
         ctx->UpdateSubresource(buffer.Get(),0,&box,src,0,0);
     }
 };
@@ -186,8 +185,6 @@ struct Device {
     ComPtr<ID3D11UnorderedAccessView> resolved,lit,glow;
     ComPtr<ID3D11Texture2D> image,destination;
     Input commands,rows,texels,background,registers,cram;
-    Input atlas;
-    art::Pack pack;
     PlaneTexture planeMap,skyMap;
     ComPtr<ID3D11SamplerState> mapSampler;
     std::vector<Quad> list;
@@ -322,8 +319,6 @@ struct Device {
 
     bool geometry(const Scene& input,int scale,int border,int view,bool motion,bool half,TextureFilters filters){
         list.clear();
-        pack.visible.clear();
-        pack.keys.clear();
         spans.clear();
         backing.clear();
         hasMesh=false;
@@ -343,22 +338,10 @@ struct Device {
                 if(a.actor)q.ctrl|=1u<<28;
                 else if(a.key && uint32_t(a.key)==0 && (q.mode&0x8001))q.ctrl|=1u<<29;
             }
-            const bool inspect=filters.guide || !pack.files.empty();
-            const bool sprite=(filters.characters || inspect) && (q.ctrl&projected) && kind==1 &&
+            const bool actor=filters.characters && (q.ctrl&projected) && kind==1 &&
                              input.anchors[i].actor && (q.mode&~4u)==8 && rgbTable(input,q,14);
             // World faces have end codes disabled, so entry 15 is a colour.
-            const bool surface=(filters.environments || inspect) && (q.ctrl&worldTexture) && rgbTable(input,q,15);
-            const std::string* key=nullptr;
-            if(inspect && (sprite || surface)){
-                key=&pack.identify(input,q,sprite);
-                auto entry=pack.files.find(*key);
-                if(entry!=pack.files.end()){
-                    q.replacement=entry->second;
-                    if(!(sprite?filters.characters:filters.environments))q.replacement|=art::Pack::point;
-                }
-            }
-            const bool actor=sprite && (filters.characters || q.replacement);
-            const bool scenery=surface && (filters.environments || q.replacement);
+            const bool scenery=filters.environments && (q.ctrl&worldTexture) && rgbTable(input,q,15);
             const bool project=actor || scenery || widen || (motion && (q.ctrl&projected));
             if(actor)q.ctrl|=1u<<20;
             if(!scenery)q.ctrl&=~worldTexture;
@@ -390,7 +373,6 @@ struct Device {
             auto len=[](Point x,Point y){return std::max(std::abs(x.x-y.x),std::abs(x.y-y.y));};
             const int count=1+std::max(len(a,d),len(b,c));
             if(count>2048*scale+1)continue;
-            if(key && filters.guide)pack.record(q,*key,detail?1:scale);
             unsigned id=unsigned(list.size())<<16;
             for(int i=0;i<count;i++)spans.push_back(id|i);
             hasMesh|=(q.mode&256)!=0;
@@ -403,7 +385,6 @@ struct Device {
             const int lid=input.anchors[i].lid;
             if(scale>1 && detail && lid>=0 && q.h && q.w && list.size()+input.commands.size()-i<=4096){
                 if(!(q.ctrl&32))q.src+=(q.h-1)*q.w/2;
-                if(q.replacement)q.replacement|=art::Pack::strip;
                 q.inverse={}; // join strip is backing, never an occluder
                 q.h=1;
                 a=d;b=c;
@@ -443,27 +424,6 @@ struct Device {
             rowCapacity=count;
         }
         return !spans.empty();
-    }
-
-    // F1 can change packs on the title screen before any 3D scene exists.
-    void select_pack(int mode){
-        if(pack.mode==mode)return;
-        atlas={};
-        last=0;
-        try{
-            auto pixels=pack.open(mode);
-            if(!pack.files.empty()){
-                if(atlas.create(dev.Get(),4,UINT(pixels.size())))
-                    atlas.send(ctx.Get(),pixels.data(),UINT(pixels.size()*4));
-                else {
-                    sat_note("Texture pack unavailable. Using original artwork.");
-                    pack.files.clear();
-                }
-            }
-        }catch(const std::exception& e){
-            pack.files.clear();
-            sat_note("Texture pack unavailable: %s",e.what());
-        }
     }
 
     SDL_Texture* draw(int s,int m,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex,const hd2d::Mix& effects) {
@@ -566,8 +526,8 @@ struct Device {
         c->CSSetConstantBuffers(0,1,constants.GetAddressOf());
         ID3D11ShaderResourceView* read[]={commands.view.Get(),rows.view.Get(),texels.view.Get(),
             background.view.Get(),registers.view.Get(),cram.view.Get(),params.lens?planeMap.view.Get():nullptr,
-            params.lens && plane.hasSky?skyMap.view.Get():nullptr,atlas.view.Get()};
-        c->CSSetShaderResources(0,9,read);
+            params.lens && plane.hasSky?skyMap.view.Get():nullptr};
+        c->CSSetShaderResources(0,8,read);
         ID3D11UnorderedAccessView* write[]={depth.Get(),output.Get(),alpha?meshDepth.Get():nullptr,
             hasOverlaps?actorDepth.Get():nullptr,hasScenery?closest.Get():nullptr,
             hd?resolved.Get():nullptr,(scale2x||focus)?lit.Get():nullptr,bloom?glow.Get():nullptr};
@@ -617,10 +577,10 @@ struct Device {
             pass(lightScene.Get());
             if(scale2x)pass(scaleScene.Get());
         }
-        ID3D11ShaderResourceView* empty[9]{};
+        ID3D11ShaderResourceView* empty[8]{};
         ID3D11UnorderedAccessView* none[8]{};
         ID3D11Buffer* clear=nullptr;
-        c->CSSetShaderResources(0,9,empty);
+        c->CSSetShaderResources(0,8,empty);
         ID3D11SamplerState* noSampler=nullptr;
         c->CSSetSamplers(0,1,&noSampler);
         c->CSSetUnorderedAccessViews(0,8,none,nullptr);
@@ -659,20 +619,11 @@ void configure(SDL_Renderer *r,bool enable) {
     world_view::enabled=next;
 }
 bool available(){return device!=nullptr;}
-int texture_count(){return device ? int(device->pack.files.size()) : 0;}
-void reload_textures(){
-    if(device && device->pack.mode){
-        device->select_pack(0);
-        device->select_pack(1);
-    }
-}
 void set_backgrounds(bool enable){smoothPlanes=enable;}
-#include "texture_guide.inc"
 void set_margin(int border){
     captureMargin=std::clamp(border,standardMargin,maxMargin);
 }
 SDL_Texture* present(int scale,int border,int light,int filter,int distance,bool motion,bool transparency,TextureFilters filters,int colourIndex,const hd2d::Mix& effects){
-    if(device)device->select_pack(world_view::enabled ? filters.pack : 0);
     if(!world_view::enabled || !device || !layers.scene)return nullptr;
     if(scale<2)filters.characters=filters.environments=false;
     // A paused preview can ask for a wider picture than the last field.

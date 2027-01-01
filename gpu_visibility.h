@@ -16,6 +16,8 @@ struct DrawOrder {
 };
 
 struct Position { int x,y,z; };
+// Include the top of a jumping sprite when testing raised scenery.
+constexpr int actorReach=96;
 struct Box {
     Position lo,hi;
 
@@ -52,16 +54,15 @@ struct Box {
     // the entire counter lies between the actor and the camera. Compare
     // the nearest point of the footprint in the horizontal plane.
     bool reverse(const Position& feet,const std::array<int,3>& eye,bool faceFirst) const {
-        if(hi.y-lo.y<16 || feet.y<lo.y-32 || feet.y>=hi.y)return false;
+        if(hi.y-lo.y<16 || feet.y+actorReach<lo.y || feet.y>=hi.y)return false;
         const int dx=std::clamp(feet.x,lo.x,hi.x)-feet.x;
         const int dz=std::clamp(feet.z,lo.z,hi.z)-feet.z;
         const int tx=dx*(eye[0]-feet.x),tz=dz*(eye[2]-feet.z);
         const int toward=tx+tz;
-        // A building can contain walkable space. Only lift a sprite in
-        // front of it when the actor is outside one complete side and
-        // the camera is farther out on that side. At a corner both axes
-        // must agree. No centre-depth vote can reveal a hidden actor.
-        if(!compact()){
+        // A building can contain walkable space. A raised prop can hang
+        // directly overhead. Only lift a sprite when the camera and feet
+        // are outside the same side. At a corner both axes must agree.
+        if(!compact() || feet.y<lo.y-32){
             if(faceFirst || std::abs(dx)>64 || std::abs(dz)>64)return false;
             return (dx || dz) && (!dx || tx<0) && (!dz || tz<0);
         }
@@ -77,6 +78,42 @@ struct Box {
                lo.z==lower.lo.z && hi.z==lower.hi.z;
     }
 };
+
+// A single model can wrap around an entrance. In the recess its complete
+// box contains the actor, but an individual wall still has a clear front.
+// Test the horizontal line of the wall, including diagonal and mirrored
+// faces. A ledge may only move behind the actor at an outside edge.
+inline bool inFrontOfWall(const std::array<Position,4>& p,const Position& feet,
+                          const std::array<int,3>& eye) {
+    int bottom=p[0].y,top=bottom;
+    for(auto v:p){
+        bottom=std::min(bottom,v.y);
+        top=std::max(top,v.y);
+    }
+    if(feet.y>=top || feet.y+actorReach<bottom)return false;
+    for(int i=0;i<4;++i){
+        const auto a=p[i],b=p[(i+1)%4];
+        const int dx=b.x-a.x,dz=b.z-a.z;
+        const int len2=dx*dx+dz*dz;
+        if(a.y!=b.y || len2<16*16)continue;
+        auto side=[&](int x,int z){return dx*(z-a.z)-dz*(x-a.x);};
+        const int view=side(eye[0],eye[2]);
+        if(!view)continue;
+        const int dir=view>0?1:-1;
+        const int gap=dir*side(feet.x,feet.z);
+        if(gap<0 || int64_t(gap)*gap>int64_t(64*64)*len2)continue;
+        const int along=dx*(feet.x-a.x)+dz*(feet.z-a.z);
+        const int beyond=std::max(-along,along-len2);
+        if(beyond>0 && int64_t(beyond)*beyond>int64_t(40*40)*len2)continue;
+        const auto c=p[(i+2)%4],d=p[(i+3)%4];
+        const int sc=dir*side(c.x,c.z),sd=dir*side(d.x,d.z);
+        if(top==bottom){
+            // Keep the underside and any roof over the actor in front.
+            if(sc<0 && sd<0 && eye[1]>top)return true;
+        }else if(!sc && !sd && c.y==d.y && c.y!=a.y)return true;
+    }
+    return false;
+}
 
 // Join only a pair of facing edges. Projected side faces may be mirrored
 // or stored in either winding. Moving both endpoints keeps all scales

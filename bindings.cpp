@@ -16,8 +16,8 @@ struct Control {
     int pad,alternate=0;
 };
 constexpr Control controls[]={
-    {"south",L"A   Talk / attack / pick up",L"Jump / talk / confirm",0x0400,SDL_SCANCODE_Z,SDL_SCANCODE_Z,button(SDL_GAMEPAD_BUTTON_SOUTH)},
-    {"west",L"X   Notebook",L"Attack / pick up / reveal",0x0040,SDL_SCANCODE_A,SDL_SCANCODE_X,button(SDL_GAMEPAD_BUTTON_WEST)},
+    {"south",L"A   Talk / attack / pick up",L"Jump / Talk",0x0400,SDL_SCANCODE_Z,SDL_SCANCODE_Z,button(SDL_GAMEPAD_BUTTON_SOUTH)},
+    {"west",L"X   Notebook",L"Attack / Pick up",0x0040,SDL_SCANCODE_A,SDL_SCANCODE_X,button(SDL_GAMEPAD_BUTTON_WEST)},
     {"north",L"Y   Reveal text",L"Notebook",0x0020,SDL_SCANCODE_S,SDL_SCANCODE_A,button(SDL_GAMEPAD_BUTTON_NORTH)},
     {"east",L"B   Jump / cancel",L"Jump only / cancel",0x0100,SDL_SCANCODE_X,SDL_SCANCODE_S,button(SDL_GAMEPAD_BUTTON_EAST)},
     {"run",L"C   Run",L"Run",0x0200,SDL_SCANCODE_C,SDL_SCANCODE_C,button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},

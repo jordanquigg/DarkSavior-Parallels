@@ -156,6 +156,7 @@ def check_lights(cue, maps, rooms):
 
 
 def capture_batch(root, exe, state, group, attempt=0, depth=False):
+    from verify_gpu import write_video
     directory = root/f"area-{group[0]['bank']:02x}-{group[0]['room']:03x}"
     directory.mkdir(exist_ok=True)
     items=[]
@@ -170,7 +171,7 @@ def capture_batch(root, exe, state, group, attempt=0, depth=False):
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         out=Path(temp)
         shutil.copyfile(state,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\nmotion_rate=0\n"
+        write_video(out, "vsync=0\nmotion_rate=0\n"
                                         "aspect=5\ninternal_resolution=1\ntrue_transparency=1\n")
         (out/"route.txt").write_text("".join(items))
         args=[exe,"--out",out,"--restore-slot","1","--vblanks",str(69530+330*len(items))]
@@ -229,11 +230,12 @@ def check_panels(root, exe, state, rooms):
 def test_scene(root,exe,source,name,fields,keys="",route=(),options="",scale=4,trace=True,aspect=5,
                checkpoint=None,mesh=False,local_water=False):
     """Run a copied checkpoint in the private GPU host and retain the evidence."""
+    from verify_gpu import write_video
     out=root/name
     out.mkdir()
     shutil.copyfile(source,out/"state-1.dss")
     (out/"route.txt").write_text("".join(" ".join(map(str,r))+"\n" for r in route))
-    (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\n"
+    write_video(out, "vsync=0\n"
         f"aspect={aspect}\ninternal_resolution={scale}\ntrue_transparency=1\n"
         +("" if "motion_rate=" in options else "motion_rate=0\n")+options)
     args=[exe,"--out",out,"--restore-slot","1","--vblanks",str(max(max(fields),checkpoint or 0)+3),

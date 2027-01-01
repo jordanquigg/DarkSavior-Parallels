@@ -22,7 +22,11 @@ struct Artwork {
     Page page{};
     int width=0,scale=0;
     std::vector<Ink> backdrop;
-} cached;
+    void clear(){
+        if(texture)SDL_DestroyTexture(texture);
+        *this={};
+    }
+} screenArt,videoArt;
 
 // The read-only mirror of P004's file summaries (002A0CB4), including
 // the story flag that conceals the parallel until its reveal. Use the
@@ -74,7 +78,7 @@ bool identify(const Frame& f,Page& p,int& light){
         };
         if(fade<0 || fade>=208 || !match(390,219,208,200,168) || !match(332,168,176,80,0) ||
             !match(445,112,208,200,152) || !match(117,275,176,80,0))return false;
-        if(fade && cached.page.screen!=Menu && cached.page.screen!=Prompt)return false;
+        if(fade && screenArt.page.screen!=Menu && screenArt.page.screen!=Prompt)return false;
         p.screen=phase==4 ? Prompt : phase==5 ? Menu : Loading;
         p.slot=choice;
         light=(208-fade)*255/208;
@@ -337,8 +341,8 @@ bool at_title(const Frame& f){
 }
 
 void clear_startup(){
-    if(startup::cached.texture)SDL_DestroyTexture(startup::cached.texture);
-    startup::cached={};
+    startup::screenArt.clear();
+    startup::videoArt.clear();
 }
 
 bool draw_startup(SDL_Renderer* r,int w,int h,const Frame& f){
@@ -346,14 +350,18 @@ bool draw_startup(SDL_Renderer* r,int w,int h,const Frame& f){
     Page page;
     int light=255;
     if(!opt[StartupStyle] || !identify(f,page,light)){
-        if(cached.texture)clear_startup();
+        if(screenArt.texture || videoArt.texture)clear_startup();
         return false;
     }
+    // A recording may have a different shape and DPI from the player.
+    // Alternating between them must not rebuild the title every field.
+    auto& cached=SDL_GetRenderTarget(r) ? videoArt : screenArt;
+    if(!recording::active && videoArt.texture)videoArt.clear();
     const int width=std::clamp(int(std::round(300.*w/h))*2,720,2160);
     const int scale=h>700 ? 2:1;
-    if(cached.width!=width || cached.scale!=scale)clear_startup();
+    if(cached.width!=width || cached.scale!=scale)cached.clear();
     if(!cached.texture || !(cached.page==page)){
-        if(page.screen==ConfirmErase || cached.page.screen==ConfirmErase)
+        if(&cached==&screenArt && (page.screen==ConfirmErase || cached.page.screen==ConfirmErase))
             sat_note("File menu: %s at field %llu",page.screen!=ConfirmErase ? "left erase prompt" :
                      page.yes ? "erase Yes" : "erase No",sat_vblanks());
         Canvas c(scale,width,600);
@@ -373,7 +381,7 @@ bool draw_startup(SDL_Renderer* r,int w,int h,const Frame& f){
             SDL_SetTextureScaleMode(cached.texture,SDL_SCALEMODE_LINEAR);
         }
         if(!SDL_UpdateTexture(cached.texture,nullptr,c.bits,4*scale*width)){
-            clear_startup();
+            cached.clear();
             return false;
         }
         cached.page=page;

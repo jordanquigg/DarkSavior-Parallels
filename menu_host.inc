@@ -31,29 +31,12 @@ static void apply_changes(const ui::Options& old) {
     if (changed(ui::Sync)) sync_display();
     if (changed(ui::Crossings)) world_view::connected=ui::opt[ui::Crossings]!=0;
     if (changed(ui::Backgrounds)) gpu::set_backgrounds(ui::opt[ui::Backgrounds]!=0);
-    if (!ui::opt[ui::Resolution] && ((changed(ui::Aspect) && ui::opt[ui::Aspect]>=5)
-        || (changed(ui::CameraDistance) && ui::opt[ui::CameraDistance])
-        || (changed(ui::MotionRate) && ui::opt[ui::MotionRate])
-        || (changed(ui::HD2D) && ui::opt[ui::HD2D])
-        || (changed(ui::Textures) && ui::opt[ui::Textures])
-        || (changed(ui::Transparency) && ui::opt[ui::Transparency])))
-        ui::opt[ui::Resolution]=1;
-    if (changed(ui::Resolution)) {
-        if(!ui::opt[ui::Resolution] && ui::opt[ui::Aspect]>=5) ui::opt[ui::Aspect]=2;
-        if(!ui::opt[ui::Resolution]){
-            ui::opt[ui::CameraDistance]=0;
-            ui::opt[ui::MotionRate]=0;
-            ui::opt[ui::Transparency]=0;
-            ui::opt[ui::HD2D]=hd2d::Off;
-            ui::opt[ui::Textures]=0;
-        }
-        setup_gpu();
-    }
+    if (changed(ui::Resolution)) setup_gpu();
     if (changed(ui::StairCamera)) stair_camera::set_level(stair_camera::Level(ui::opt[ui::StairCamera]));
     if (changed(ui::Aspect)) frame_view();
     if (changed(ui::Filter) || changed(ui::Brightness) || changed(ui::Colour) || changed(ui::Aspect) || changed(ui::Resolution)
         || changed(ui::CameraDistance) || changed(ui::MotionRate) || changed(ui::Transparency)
-        || changed(ui::Backgrounds) || changed(ui::HDDialogue) || changed(ui::Textures) || old.effects()!=ui::opt.effects())
+        || changed(ui::Backgrounds) || changed(ui::HDDialogue) || old.effects()!=ui::opt.effects())
         upload(*g_last);
     audio_gain();
     panel.dirty = needsSave = true;
@@ -72,6 +55,7 @@ static void toggle_menu(bool pad) {
     } else {
         menuOpen = true;
         panel.canSwitch=g_last && ui::at_title(*g_last);
+        panel.casualWarning=achievements::load_changes_mode();
         if (panel.tab==ui::States) {
             panel.refresh();
             panel.select(ui::States,0);
@@ -81,6 +65,22 @@ static void toggle_menu(bool pad) {
         panel.dirty = true;
         int w, h;
         if (SDL_GetCurrentRenderOutputSize(renderer, &w, &h)) panel.layout(w, h);
+    }
+}
+static void toggle_recording() {
+    confirmUntil=0;
+    panel.armed=false;
+    auto message=recording::toggle(renderer,recording_root());
+    if(recording::active && ui::opt.recordShortcut())message+=L"   \u00b7   F8 to stop";
+    notice(std::move(message));
+    panel.dirty=true;
+    if(menuOpen && recording::active)toggle_menu(false);
+}
+static void recording_status() {
+    auto message=recording::poll();
+    if(!message.empty()){
+        panel.dirty=true;
+        if(!resumePrompt && SDL_GetTicks()>=confirmUntil)notice(std::move(message),3800);
     }
 }
 static void perform_state(ui::Panel::Action action) {
@@ -105,6 +105,7 @@ static void perform_state(ui::Panel::Action action) {
                L"Cannot load slot "+s+L". Current game kept.");
         return;
     }
+    recording::stop();
     if (g_audio) SDL_PauseAudioStreamDevice(g_audio);
     throw checkpoint::Reload{};
 }
@@ -125,18 +126,27 @@ static void state_key(SDL_Scancode code) {
         notice(L"Slot "+s+L"   \u00b7   F5 save   \u00b7   F9 load");
     } else if (SDL_GetTicks()>=confirmUntil) {
         confirmUntil=SDL_GetTicks()+3500;
-        notice(L"Press F9 again to load slot "+s,3500);
+        auto prompt=L"F9 again to load slot "+s;
+        if(recording::active)prompt+=L" · Ends recording";
+        if(achievements::load_changes_mode())prompt+=L" · Casual";
+        notice(prompt,3500);
     } else {
         perform_state(ui::Panel::Load);
     }
 }
 
 static void process_event(SDL_Event& e) {
-    static bool openedTextures=false;
     // While binding, bypass global shortcuts (especially save/load).
     // Lifecycle events and the rest of the menu loop stay active.
     const bool capturing=menuOpen && panel.mode!=ui::Panel::Browse;
     if (resumePrompt) {
+        // Let the recorder start at the restored field, even in a fight.
+        if(e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode==SDL_SCANCODE_F8 &&
+           ui::opt.recordShortcut() && !recording::finishing()){
+            toggle_recording();
+            if(recording::active)resumePrompt=false;
+            return;
+        }
         if (e.type==SDL_EVENT_KEY_DOWN || e.type==SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
             e.type==SDL_EVENT_MOUSE_BUTTON_DOWN) {
             if ((e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat &&
@@ -163,19 +173,12 @@ static void process_event(SDL_Event& e) {
     case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_FOCUS_GAINED:
         inactive = e.type == SDL_EVENT_WINDOW_FOCUS_LOST;
         audio_gain();
-        if(!inactive && openedTextures){
-            openedTextures=false;
-            if(ui::opt[ui::Textures]){
-                gpu::reload_textures();
-                upload(*g_last);
-                panel.dirty=true;
-            }
-        }
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         frame_view();
         break;
     case SDL_EVENT_RENDER_DEVICE_RESET:
+        recording::stop(true);
         ui::clear_banner();
         ui::clear_startup();
         enhanced=nullptr;
@@ -184,7 +187,10 @@ static void process_event(SDL_Event& e) {
         ds_limit_queue(renderer);
         sync_display();
         if (image) { SDL_DestroyTexture(image); image = nullptr; }
-        if (scan) { SDL_DestroyTexture(scan); scan = nullptr; }
+        for (auto& mask:scanMasks) {
+            if (mask.texture) SDL_DestroyTexture(mask.texture);
+            mask={};
+        }
         dialogue::reset();
         panel.clear();
         upload(*g_last);
@@ -205,19 +211,15 @@ static void process_event(SDL_Event& e) {
             return;
         }
         if (e.key.scancode == SDL_SCANCODE_F1) { toggle_menu(false); return; }
-        if (e.key.scancode == SDL_SCANCODE_ESCAPE && !menuOpen) { save_settings(); sat_stop("Escape"); }
+        if (e.key.scancode == SDL_SCANCODE_F8 && ui::opt.recordShortcut()) { toggle_recording(); return; }
+        if (e.key.scancode == SDL_SCANCODE_ESCAPE && !menuOpen) {
+            toggle_menu(false);
+            panel.mode=ui::Panel::ConfirmQuit;
+            panel.quitSelected=false;
+            return;
+        }
         if (e.key.scancode == SDL_SCANCODE_F12) {
-            if(e.key.mod & SDL_KMOD_SHIFT) {
-                if(!enhanced || (menuOpen && !panel.preview)) {
-                    notice(L"Open a 3D scene with GPU rendering for a texture guide.");
-                    return;
-                }
-                // Collect IDs only for this frame. A guide also works with
-                // the original artwork and never changes the selected pack.
-                captureDisplay=captureGuide=true;
-                upload(*g_last);
-                return;
-            }
+            if(menuOpen && panel.page==ui::Panel::CapturePage){capture_paused_game();return;}
             if(!menuOpen && !ui::opt[ui::Capture])save_shot();
             if(menuOpen || ui::opt[ui::Capture])captureDisplay=true;
             return;
@@ -250,9 +252,17 @@ static void process_event(SDL_Event& e) {
         if (panel.command!=ui::Panel::None) {
             auto command=panel.command;
             panel.command=ui::Panel::None;
-            if(command==ui::Panel::OpenTextures) {
-                openedTextures=ds_open_textures();
-                if(!openedTextures)notice(L"Could not open the Textures folder.");
+            if(command==ui::Panel::Quit) {
+                save_settings();
+                sat_stop("Quit game");
+            } else if(command==ui::Panel::OpenScreenshots) {
+                if(!ds_open_screenshots(g_cfg.out))notice(L"Could not open the screenshots folder.");
+            } else if(command==ui::Panel::Screenshot) {
+                capture_paused_game();
+            } else if(command==ui::Panel::OpenRecordings) {
+                if(!ds_open_recordings(recording_root()))notice(L"Could not open the Recordings folder.");
+            } else if(command==ui::Panel::ToggleRecording) {
+                toggle_recording();
             } else perform_state(command);
         }
         if (!stay) toggle_menu(false);
@@ -260,6 +270,7 @@ static void process_event(SDL_Event& e) {
 }
 
 static void events(bool loaded) {
+    recording_status();
     SDL_Event e;
     while (SDL_PollEvent(&e)) process_event(e);
     auto paused=[] { return resumePrompt || menuOpen || (inactive && ui::opt[ui::Pause]); };
@@ -268,6 +279,7 @@ static void events(bool loaded) {
         const auto start = Clock::now();
         if (g_audio) SDL_PauseAudioStreamDevice(g_audio);
         do {
+            recording_status();
             if(menuOpen && !inactive)panel.tick();
             if (!inactive || captureDisplay) draw_display();
             if (SDL_WaitEventTimeout(&e, inactive ? 100 : 20)) {

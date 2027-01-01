@@ -8,7 +8,7 @@ An experimental Windows x64 build of **Dark Savior (USA), MK-81304 V1.000**. It 
 
 1. After [building from your disc](#build-from-your-own-disc), open `PC/DarkSavior.exe`. Leave `SDL3.dll` beside it. A local build remembers the last validated disc in `PC/disc.txt`.
 2. Press **Enter** during the Climax opening movie to skip it. After a few seconds of canyon scenery, press **Enter** at **Press Start**, then **Z** to select **Start Game**. Choose **Begin** if prompted, then select a file. With the Modern keyboard preset, use **arrows** to move, **Z** to jump or interact and **S** to jump without interacting.
-3. Press **F1** or **Back/View** to pause and open settings. Use **F11** or **Alt+Enter** for fullscreen, **F10** to cycle filters, **F12** for a screenshot and **Esc** to close settings or quit while playing. See [Controls.txt](Controls.txt) for the gamepad layout.
+3. Press **F1** or **Back/View** to pause and open settings. Use **F11** or **Alt+Enter** for fullscreen, **F10** to cycle filters, **F12** for a screenshot and **Esc** to go back or open the quit prompt during play. See [Controls.txt](Controls.txt) for the gamepad layout.
 
 To change discs, drag the new **CUE** onto the EXE or run `PC\DarkSavior.exe --choose`. If the configured file is missing, a Windows file picker opens. An explicit `--cue` or `--iso` path is for a single launch.
 
@@ -16,33 +16,69 @@ Keep the CUE and both original BIN files together. A CUE describes where the tra
 
 ### Settings
 
-**F1 → Game → Startup style** switches between **Parallels** and **Original**. Parallels frames the live title artwork at the window's aspect ratio and shows your bindings. Game Files displays the current route, location and play time. The Erase prompt keeps the chosen file highlighted and starts on **No**. Sound Test, movies and device errors use the game's original screens. Original restores the Saturn title, file selector and erase prompt. These changes affect the displayed picture only.
+On first launch, the standalone player and RecompLauncher use fullscreen 16:9, GPU 4x, 60 FPS, blended transparency, Full HD-2D, HD dialogue and +15% exploration distance. **F11** toggles windowed mode. On slower PCs try **F1 → Video → Internal resolution → 2x** first.
+
+Updates keep existing choices. **Reset tab** applies defaults to the visible page. Select **Reset mix** inside **Edit effects** to reset the ten HD-2D sliders. **F12** captures the displayed picture on new installs. Change it under **F1 → Game → Capture → Screenshot format**.
+
+**F1 → Game → Title and file menus** switches between **Parallels** and **Original**. Parallels frames the live title artwork at the window's aspect ratio and shows your bindings. Game Files displays the current route, location and play time. The Erase prompt keeps the chosen file highlighted and starts on **No**. Sound Test, movies and device errors use the game's original screens. Original restores the Saturn title, file selector and erase prompt. These changes affect the displayed picture only.
 
 Use Tab, Shift+Tab, Q/E or the controller bumpers to change tabs. Move and adjust with arrows, D-pad or left stick. Confirm with Enter, Z or the bottom face button. The mouse can select tabs, change values and drag sliders. Reset tab asks for confirmation. Resume or close the menu to save changes to `PC/settings.ini`. Quick changes with F6, F10 and F11 also persist.
 
 The window and tab strip stay in place as you change tabs. Long option lists scroll with the mouse wheel or draggable scrollbar. Use Page Up/Down to move a page, Home/End to jump to either end or hold Up/Down on the keyboard, D-pad or left stick. The focused row stays visible.
 
-- **Game** includes startup style, movie skip, automatic pause and screenshot format.
-- **Video** includes windowed and fullscreen modes, original NTSC borders, 4:3, square pixels, integer scaling, stretch, 16:9, 21:9 and 32:9. Stretch changes proportions. Filters include Sharp, Smooth and Scale2x. Adjust brightness and scanlines, then hold Space or the upper face button to preview the picture. Scanlines require room for two display rows per source row. Vertical sync defaults to off. The US video clock runs at 59.94 Hz. The ship and F-Bilan normally update the 3D scene every other field, about 30 times per second.
-- **Audio** has master and CD volume, stereo or mono output, mute and mute while inactive. The CD slider controls the separate disc track. The console mixes other music and effects together.
-- **Controls** has independent keyboard and controller presets, two bindings per action and the controller stick dead zone.
-- **Save / Load** shows all three slots, timestamps, backup previews, the quick slot setting, pause after loading and the active save profile.
+- **Game** groups camera distance, step smoothing and dialogue font with startup options. **When unfocused** offers Pause, Play muted and Play with sound. Click **Capture** or press **O** or controller **X** for screenshots and recording.
+- **Video** puts the display, aspect ratio, resolution, frame rate, vertical sync, brightness, transparency and HD-2D preset on one screen. **More video** contains the renderer, filters, scanlines, colour and scenery options.
+- **Audio** has master and CD volume, stereo or mono output and mute. The CD slider is available when the disc has a separate audio track.
+- **Controls** has separate keyboard and controller presets, two bindings per action and a controller stick dead zone. Open **PC shortcuts** with **O** or controller **Y**.
+- **Save / Load** shows the active profile above the three slots, followed by the quick slot and pause option.
 
-**F1 → Video → Stair camera smoothing** has three levels. **Full** is the default and spreads the camera rise across the width of a step. **Normal** reaches the new height sooner. **Off** keeps the original camera. Jumps, falls, descending stairs and manual camera control keep their original response. The old On setting maps to Full. The player ignores the retired frame interpolation setting and drops it the next time it writes settings.
+**F1 → Game → Step smoothing** adjusts how the camera rises on stairs and uneven planks. **Full** spreads the rise across a step. **Normal** catches up sooner. **Off** uses the original camera.
+
+### Achievement testing
+
+The US player reads the 16 event names from [the launcher manifest](recomplauncher.json) at build time. Regular standalone play works without RecompLauncher. A live session uses the launcher's notifications and account history. Publishing the list and releasing a compatible player are separate steps.
+
+To check the rules locally, run `python verify_achievements.py` from a configured source checkout. This uses synthetic fields and the bundled [Recomp Achievements SDK](https://github.com/elripalda/RecompAchievements). It checks the IDs, unlock messages and several ways an event could fire incorrectly. Passing these tests alone cannot confirm the five endings.
+
+To test during play, start the following commands from the project root in a fresh PowerShell window. Use an empty folder for `--out` to keep your normal saves separate. Omit `--out build/achievement-practice` to play with the usual saves. Keep a separate log for each run.
+
+```powershell
+$env:RL_SESSION = $null
+$env:RL_ACH_TEST = (Resolve-Path recomplauncher.json).Path
+$env:RL_ACH_TEST_LOG = Join-Path $PWD ("build/achievements-" + [guid]::NewGuid() + ".log")
+New-Item -ItemType Directory -Force build/achievement-practice | Out-Null
+& .\PC\DarkSavior.exe --out build/achievement-practice
+```
+
+The test player shows a notification and records each event once per run. Restart it to repeat a successful test. Loading a snapshot resets the comparison and moves the session to Casual. Collecting an item or finishing a fight after a load can still trigger an event. For **No Scratches**, start before the fight and play through every round without taking damage or loading another state. A captured BIOS-26 can unlock both capture achievements.
+
+### Capture
+
+Open **F1 → Game → Capture** with **O**, controller **X** or the footer button. **Take screenshot** saves the paused scene without the menu. **Open screenshots** opens the saves folder. Choose **Video clip** to start or stop recording. **Open recordings** opens `PC/Recordings`. During play, **F8** starts and stops recording unless you’ve assigned it to a game control.
+
+The red REC timer appears on your screen. The file contains gameplay and the game HUD. F1 pauses recording and the PC settings, notifications and timer stay out of the video. Loading a state or exiting the game ends the take. Wait for the saved notification before starting another.
+
+Each timestamped MP4 contains 1920×1080 H.264 at 59.94 fps and 44.1 kHz stereo AAC. The game frames the selected aspect ratio inside the fixed canvas, even if the window changes size. Master volume and mute affect what you hear while playing. Desktop audio and microphone input are never captured.
+
+Choose **F1 → Game → Capture → Recording audio → Effects only** for a clip without the background score. You still hear the full game while playing. The recorder takes the direct output of SCSP voices 28–31, which carry hits, jumps and dialogue in the tested scenes. Shared reverb, CD audio and sounds on other voices are omitted. A quiet walk can be silent. **Game mix** is the normal default and includes the CD level. Both modes respect mono output.
+
+To capture the start of a fight, turn on **F1 → Save / Load → Pause after loading**. Load the state, then press **F8** at the prompt to resume and record together.
+
+Allow about 360 MB per minute at the target bitrate. Recording uses Windows Media Foundation. On Windows N, install the Media Feature Pack if prompted. If encoding falls behind, the player ends the take early and tries to save the completed portion.
 
 ### HD dialogue font
 
-**F1 → Video → HD dialogue font** starts off. Turn it on during a conversation and hold **Space** or **Y** on the controller to preview the text. It works with software and GPU rendering at any internal resolution. Choose **As displayed** for F12 screenshots that include the new typeface.
+**F1 → Game → Dialogue font** defaults to **HD**. Choose **Original** for the original lettering. Hold **Space** or **Y** during a conversation to preview the text. It works with software and GPU rendering at any internal resolution.
 
 The player matches visible letters in the US dialogue panel to the font loaded from your disc. It redraws recognised letters and choices at the original positions, including partial lines as they appear. The game still handles timing, line breaks, the choice cursor and input. Other panels, unknown symbols, the HUD and save thumbnails keep their original graphics.
 
 The build includes a small set of glyphs from [MFB Oldstyle Regular 2.3](https://ctan.org/pkg/mfb-oldstyle) under [CC0 1.0](licenses/MFB-Oldstyle.txt). No font installation is needed. Developers can regenerate the coverage table with `python generate_font.py path/to/MFBOldstyle-Regular.otf` and the FreeType versions listed in that script.
 
-### 60 FPS motion
+### Frame rate
 
-Choose **F1 → Video → 3D motion → 60 FPS** for smoother camera movement, characters and shadows. **Original** keeps the game's scene cadence. The first launch with existing GPU settings selects 60 FPS unless you already saved a choice. Selecting 60 FPS enables GPU rendering. Switching to Software 1x restores Original.
+**F1 → Video → Frame rate** offers **Original** and **60 FPS**. The default 60 FPS mode smooths camera, character and shadow movement in compatible 3D scenes at 59.94 Hz on the GPU.
 
-The US release usually prepares a 3D scene every two refreshes. On the second refresh the GPU draws a new pose at the halfway point, using the next scene already available in the other drawing buffer. If a map change holds the same drawing buffer for a third or fourth refresh, the camera, surfaces and lights continue towards the next pose. The swamp water follows the same camera movement. The game still decides when to change a sprite's artwork, play a sound or register a hit. It keeps the same jump arc, countdown and combat speed.
+The US release usually prepares a 3D scene every two refreshes. On the second refresh the GPU draws a new pose at the halfway point, using the next scene already available in the other drawing buffer. If a map change holds the same drawing buffer for a third or fourth refresh, the camera, surfaces and lights continue towards the next pose. The swamp water follows the same camera movement. The game still decides when to change a sprite's artwork, play a sound or register a hit.
 
 The extra poses are limited to compatible 3D draws. Movies, menus, text, cuts, newly visible objects and the first picture after a load can keep their original cadence. A stationary scene can look identical across several refreshes. F12 in **As displayed** mode captures the rendered picture. Save states retain the original game frame.
 
@@ -50,10 +86,10 @@ The extra poses are limited to compatible 3D draws. Movies, menus, text, cuts, n
 
 Go to **F1 → Video → HD-2D** in a 3D scene. Hold **Space** or **Y** to hide the menu. While holding, use **Left / Right** or the D-pad to compare presets on exactly the same frame. Release to return to the menu with your selection.
 
-- **Off** is the default. It bypasses the lighting passes and leaves the other video settings alone.
+- **Off** bypasses the lighting passes and leaves the other video settings alone.
 - **Light** adds soft character shadows, gentle local light and 25% depth of field.
-- **Full** uses the previous Light preset's shadows, colour and glow, with 50% depth of field. An existing selection of the old Light preset moves to Full once. Both presets leave vignette off.
-- **Custom** opens ten sliders. A new mix starts at Full. You can adjust the selected slider while holding preview. Switching presets remembers your mix, including values from older builds. **Reset tab** restores all Video defaults, including the mix.
+- **Full** is the default. It uses the previous Light preset's shadows, colour and glow, with 50% depth of field. An existing selection of the old Light preset moves to Full once. Both presets leave vignette off.
+- **Custom** adds **Edit effects** to the Video tab. Open it to see all ten sliders. A new mix starts at Full. You can adjust the selected slider while holding preview. Switching presets remembers your mix, including values from older builds. **Reset mix** restores the sliders to Full.
 
 **Soft shadows** replaces the game's character shadow with a dark centre and feathered edges. It follows the original shadow's position and size. Set it to zero to use the original artwork.
 
@@ -63,41 +99,29 @@ For a softer background with the same lamp glow as Full, choose **Custom**. Set 
 
 **Depth of field** softens distant scenery in all 3D scenes, including interiors and battles. It follows Garian during exploration and uses the camera target during fights and scripted views. A small room can show less blur than a long corridor. Characters, dialogue and the HUD stay sharp. Set this slider to zero to disable just the blur. **Distance haze** separately fades distant scenery during exploration.
 
-**Soft lighting** follows character height and the angle of scenery. **Rim light** catches edges inside a sprite. **Ambient occlusion** shades creases between surfaces. **Colour grading** warms highlights and cools shadows. **Vignette** shades the corners. The dialogue font, texture packs and HD-2D are independent.
+**Soft lighting** follows character height and the angle of scenery. **Rim light** catches edges inside a sprite. **Ambient occlusion** shades creases between surfaces. **Colour grading** warms highlights and cools shadows. **Vignette** shades the corners. The dialogue font and HD-2D are independent.
 
-Selecting an active preset enables at least GPU 1x. If you were using software rendering, resume briefly to get a new GPU scene. Choosing Software 1x turns HD-2D off and keeps your mix.
-
-### Texture packs
-
-**F1 → Video → Use texture pack** loads optional replacement artwork. Leave it off to use the artwork from your disc. The player includes no replacement PNGs.
-
-1. Highlight **Use texture pack** and click **Open folder**, press **O** or use controller **X**.
-2. Put the pack's PNGs directly into the `Textures` folder that opens.
-3. Return to the game and turn the setting on. The row shows how many PNGs loaded. If it was already on, returning from **Open folder** reloads the files. Switching off and on also reloads them.
-
-**Making a pack** is separate. Press **Shift+F12** in a GPU-rendered scene with or without a pack. Open `PC/saves/textures-N.html` beside `display-N.png`. Click an actor or surface to find its filename. Repeated clicks cycle through overlapping faces. See [the pack guide](TexturePacks.txt) for image sizes, orientation and transparency. Earlier **Inspect** settings migrate to **On**. **F12** alone follows your screenshot setting.
-
-The renderer identifies compatible RGB palette sprites and 3D surfaces by class, size, unflipped texture bytes and the palette entries they use. Mirroring and relocation keep the same identifier. Animated frames and palette variants can have separate identifiers. The guide shows projected bounds and can include hidden surfaces. Movies, HUD, background planes and text use separate paths. No replacements are included.
+Select **F1 → Video → More video → Renderer → GPU** to use HD-2D. Resume briefly to get a new GPU scene. Software rendering preserves your GPU settings.
 
 ### GPU rendering and widescreen
 
-In **F1 → Video**, set **Aspect ratio** to **Widescreen 16:9** and **Internal resolution** to **GPU 4x**. This renders a 1888 × 960 buffer and trims the spare edge samples when fitting it to the display. The centre keeps the same shape and height as the 4:3 picture. GPU 1x through 4x also work at the original width. Selecting widescreen from software mode enables GPU 1x. Switching back to Software 1x restores square pixels if widescreen was selected. To reduce load, try GPU 2x and the Sharp pixel filter. Leave vertical sync off for the shortest presentation queue.
+The default **Widescreen 16:9** and **GPU 4x** settings render a 1888 × 960 buffer and trim the spare edge samples when fitting it to the display. The centre keeps the same shape and height as the 4:3 picture at the same camera distance. GPU 1x through 4x also work at the original width. Choose **GPU** under **More video → Renderer** to enable widescreen. Internal resolution cycles from 1x to 4x. In RecompLauncher, choose a GPU resolution to enable wider views. Leave vertical sync off for the shortest presentation queue.
 
 For wider displays choose **Ultrawide 21:9** or **Ultrawide 32:9**. The 21:9 option fits common 2560 × 1080 and 3440 × 1440 panels. At 32:9, GPU 4x renders at 3760 × 960. The HUD and speech stay centred. Resume play after widening the view so the game can supply additional scenery. A cutaway room can have empty space beyond its walls. Choose **Original NTSC** to restore original framing.
 
-**F1 → Video → Colour preset** starts at **Original**. Try **Warm**, **Cool**, **Vivid** or **Soft** with either renderer. Hold **Space** or the controller's upper face button to preview a change. The F1 interface, native screenshots and save thumbnails retain their own colours.
+**F1 → Video → More video → Colour preset** starts at **Original**. Try **Warm**, **Cool**, **Vivid** or **Soft** with either renderer. Hold **Space** or the controller's upper face button to preview a change. The F1 interface, native screenshots and save thumbnails retain their own colours.
 
-**F1 → Video → Camera distance** offers **Original**, **+10%**, **+15%**, **+20%** and **+25%**. Each percentage describes the extra width and height of the view during exploration. Try +15% for about a third more visible area. Hold **Space** or **Y** to preview it. Selecting a wider view enables GPU rendering. Switching to Software 1x resets distance to Original.
+**F1 → Game → Camera distance** offers **Original**, **+10%**, **+15%**, **+20%** and **+25%**. Each percentage describes the extra width and height of the view during exploration. The default +15% shows about a third more area. Fights keep their original camera distance. Hold **Space** or **Y** to preview it.
 
-**F1 → Video → True transparency** replaces the Saturn’s checkerboard mesh with 50% opacity. You can see it in the floor reflections at Kurt’s mansion and the glass and lights on the ship. Hold **Space** or **Y** to preview the current scene. Patterns painted into textures stay intact.
+**F1 → Video → Transparency → Blended** replaces the Saturn’s checkerboard mesh with 50% opacity. You can see it in the floor reflections at Kurt’s mansion and the glass and lights on the ship. Hold **Space** or **Y** to preview the current scene. Patterns painted into textures stay intact.
 
-True transparency starts on for GPU users with no saved preference. Turn it off to restore the original checkerboard. Switching to Software 1x turns it off. If you switch back to GPU rendering, turn it on again to restore the blended effects. Enabling it from software mode selects GPU 1x.
+Choose **Original mesh** to restore the original checkerboard.
 
 **Smooth backgrounds** draws the mine’s lava, the water in Jailer’s Port, the sea behind the ship’s crates and glass walkway, and the mist under the tower bridges at the selected GPU resolution and camera distance. The renderer recognises the repeating tiles wherever the game uses them. In the mine, the lava continues into the empty corners exposed by widescreen. At 60 FPS the surface follows the camera on intermediate refreshes while the original animation keeps its timing. Looking up at the tower reveals a separate cloud layer above the mist. GPU 1x with Original motion and distance keeps the native samples outside linked water areas.
 
 The original 352 × 240 picture fills a 4:3 display, so each column is 10/11 as wide as a row is tall. All wide modes keep that proportion. At 16:9 the renderer adds 60 columns on each side, then shows about 59 of them. The even starting column keeps the checkerboard pattern aligned. Camera distance widens the field of view by projecting scenery, sprites and shadows at the selected scale. It also recovers surfaces above and below the original frame. When the game rejects a model by its centre or discards a surface because one corner is too far off screen, the renderer checks which faces still belong in the wider view. This covers static buildings and moving models such as the gate panels at Jailer’s Port. The game retains its camera position, movement, timing and visibility checks. Combat keeps its original distance. The HUD and text stay at their normal size. A higher resolution cannot add detail to the source textures. Other rooms and moving objects may still show gaps or pop-in.
 
-Two GPU options in **F1 → Video** start on. Software rendering keeps the original behaviour.
+Two GPU options in **F1 → Video → More video** start on. Software rendering keeps the original behaviour.
 
 - **Connected scenery** aligns paired exits using common objects on both sides. Resume play to see the change. At 60 FPS the renderer follows shared surfaces across the change in room coordinates. On the swamp bridge you can see the far bank, bird and logs before stepping off the current map. The bird borrows the companion's flying pose and the logs use their starting or last visible positions. Their animation can shift as the game takes over. Doors, collision and story events keep their usual timing.
 - **Smooth backgrounds** handles other compatible repeating planes. Turn it off to restore the original samples in those scenes. Hold **Space** or **Y** after each change to compare the same frame.
@@ -106,7 +130,7 @@ The GPU automatically aligns water across linked maps, including the swamp and s
 
 Moving platforms can consist of several stacked models. The GPU joins matching edges when two sections with the same footprint round one world unit apart. At higher resolutions it extends the upper wood texture underneath a cutout top to close small gaps at the rim. These adjustments leave platform physics, collision and the original saved picture unchanged.
 
-The GPU path requires Direct3D 11 feature level 11. The builder uses the Windows D3D shader compiler to embed the compute shaders in the player. Loading a state reuses this bytecode. The player uses the native picture for movies, unsupported frames and the initial picture after loading a state. After enabling GPU mode, resume play to let the game supply a new scene. Select **Game → F12 screenshots → As displayed** to capture the enhanced image. Original screenshots and slot previews keep the Saturn frame. If GPU setup fails, the player returns to software rendering. Check the current run log for the selected renderer and resolution.
+The GPU path requires Direct3D 11 feature level 11. The builder uses the Windows D3D shader compiler to embed the compute shaders in the player. Loading a state reuses this bytecode. The player uses the native picture for movies, unsupported frames and the initial picture after loading a state. After enabling GPU mode, resume play to let the game supply a new scene. Select **Game → Capture → Screenshot format → As displayed** to capture the enhanced image. Original screenshots and slot previews keep the Saturn frame. If GPU setup fails, the player returns to software rendering. Check the current run log for the selected renderer and resolution.
 
 ### Erase an in-game file
 
@@ -114,13 +138,15 @@ From **Start Game**, select **Erase**, then choose the file. Release Confirm. Th
 
 ### Save profiles
 
-At **Press Start** or the **Start Game / Sound Test** menu, open **F1 → Save / Load → Save profile** and use left or right. Switching is immediate there and locked during play. Press Enter or controller A, or click the name, to rename the current profile with the keyboard. Enter accepts and Esc cancels. Delete clears the name. A blank name restores the default label. Resetting the Game tab keeps the current profile and names.
+At **Press Start** or the **Start Game / Sound Test** menu, open **F1 → Save / Load → Save profile**. Press Enter or controller A, or click **Change**, to see all five profiles. Select one to refresh the three cards, then choose **Load state** on a card to resume it. During gameplay, **View** shows the list with switching locked. The file counts exclude backups. The cards check whether each state can load.
+
+Use **Rename active**, R or controller X inside the list to edit the active profile's label. Enter accepts and Esc cancels. Delete clears the name. Renaming keeps the same saves. Resetting the Game tab keeps the current profile and names.
 
 Profile 1 uses the original `PC/saves` directory. Profiles 2–5 use separate folders such as `PC/saves/profile-2`. Each holds its own in-game files, three save states and automatic backups. Renaming a profile leaves the folder and files in place. The active profile appears on **Save / Load**. Controls, settings, the quick slot number and screenshots are shared.
 
 ### Save states
 
-**F1 → Save / Load** shows three slots. Each card uses the original game frame and the file's last-write time in your local time zone. Left and right change cards. Up and down select **Load state**, **Save here** or **Load backup**. Mouse clicks also work. Enter or controller A confirms. Repeat to approve a load or overwrite. Esc or B cancels. A completed save or selected load sets the quick slot. To change the F5 and F9 target without saving or loading, select **Save state slot** below the cards and use Left or Right.
+**F1 → Save / Load** shows three slots. Each card uses the original game frame and the file's last-write time in your local time zone. Left and right change cards. Up and down select **Load state**, **Save here** or **Load backup**. Mouse clicks also work. Enter or controller A confirms. Repeat to approve a load or overwrite. Esc or B cancels. A completed save or selected load sets the quick slot. To change the F5 and F9 target without saving or loading, select **Quick slot (F5 / F9)** below the cards and use Left or Right.
 
 The first overwrite of a valid slot keeps the previous state in `PC/saves/state-N.bak.dss`. Every later overwrite rotates this one backup. Highlight **Load backup** to see its picture and timestamp. Opening a backup leaves both files untouched. Saving afterward replaces the current state and moves that current state into the backup. A damaged file cannot displace a good backup. The player refuses to save over an incompatible or unreadable file.
 
@@ -128,7 +154,7 @@ The first overwrite of a valid slot keeps the previous state in `PC/saves/state-
 
 **Play resumes immediately** after a confirmed load. Turn on **F1 → Save / Load → Pause after loading** to hold the saved frame until you press Space, Enter, the bottom face button or click. Release the button used for confirmation before pressing it again. The same setting applies to backups and undo. The usual **Pause when inactive** preference still applies if you switch windows.
 
-**F1 → Save / Load → Undo load** appears after a successful in-game load. From the top action, press Up twice to reach it, then confirm twice. It restores the position you left and discards play since the load. It does not write to any slot, backup or in-game save. This one recovery point lives in memory. Using it, changing save profiles or closing the game clears it. A subsequent successful load replaces it.
+**F1 → Save / Load → Undo load** appears after a successful in-game load. From Load state, press Up three times to reach it, then confirm twice. It restores the position you left and discards play since the load. It does not write to any slot, backup or in-game save. This one recovery point lives in memory. Using it, changing save profiles or closing the game clears it. A subsequent successful load replaces it.
 
 Keep `PC/saves/state-1.dss` through `state-3.dss` private. They contain machine memory, including game data. Loading restores the saved moment in the current window with the same controller, audio stream, graphics device and mounted disc. The player verifies the disc at launch and checks each snapshot before applying it. The old `quick-*.dss` input recordings are ignored.
 
@@ -227,7 +253,7 @@ On confirmation the player checks the requested file and captures the running ma
 
 ## Rendering tests
 
-Run `python verify_textures.py --port-state PATH` with the private J.Port field 1970 snapshot. This creates a separate player and synthetic test PNGs. It checks ordinary F12 screenshots, the Shift+F12 guide, fallback, mirroring, changing a tile in place, sprite animation, filtering and unchanged saves.
+Run `python verify_recording.py` with FFmpeg and ffprobe on PATH to check repeated takes, a paused menu, resizing, gamepad control and exit during capture. Add `--state PATH` to test a private copy of a gameplay state and automatic stop on load. Combine it with `--effects` to record effects only and start from the paused load prompt. Use `--software` to test the SDL fallback.
 
 Run `python verify_startup.py` to compare the title, focus changes, handoff, empty file menu and Sound Test against the original screen. Add `--bank PC/saves/backup.bin` to test a private copy of a populated bank. With all three files occupied this also checks the Parallels prompt, held Confirm, Cancel and Yes, and controller navigation after returning to the file list. The standard `verify.py` run checks Erase on all three file positions in a disposable bank and reopens it in a fresh process. Run `python verify_menu.py --native --profiles --backup` to switch profiles from the title, edit a Unicode name, check that the default profile stays untouched and load from the second profile. Omit `--backup` to test F9.
 
@@ -254,6 +280,9 @@ The following optional `verify_gpu.py` checks take private US snapshots. They wo
 | `--basin-state PATH` | 45525 | Keep the basin in front of Garian’s legs in the blue room. |
 | `--bed-state PATH` | 52729 | Keep Garian in front of the wall cabinet while standing on the bed in the purple room. |
 | `--arch-state PATH` | 55011 | Check the head and torso throughout a jump in front of a stone arch. |
+| `--arrival-state PATH` | 4130 | Jump at the ship’s recessed exit and check the angled hull at both camera distances. |
+| `--port-door-state PATH` | 2201 | Check a jump at the blue shutters between the port railings, including ascent and descent. |
+| `--port-pipes-state PATH` | 2160 | Jump from the grate beside the ship’s pipes and check the overhead cap. |
 | `--log-state PATH` | 59697 | Check both joins and the rim of a moving log above the water. |
 | `--crossing-state PATH` | 69479 | Walk across the plank bridge and back. Check both map changes, the far bank, the red bird and the positions of the logs. |
 | `--dma-state PATH` | 76585 | Resume the interrupted display list, watch the encounter and enter the Bios fight. |

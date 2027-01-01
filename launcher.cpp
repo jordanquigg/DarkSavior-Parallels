@@ -8,6 +8,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include "saturn.h"
 #include "checkpoint.h"
+#include "achievements.h"
 #include "stair_camera.h"
 #include <cstdio>
 #include <filesystem>
@@ -22,14 +23,17 @@ static bool interactive;
 static bool remember;
 static fs::path selection;
 
-bool ds_open_textures() {
-    const auto base=SDL_GetBasePath();
-    if (!base) return false;
-    const auto dir=fs::u8path(base)/"Textures";
+static bool open_folder(const fs::path& dir) {
     std::error_code error;
     fs::create_directory(dir,error);
     if (error || !fs::is_directory(dir,error)) return false;
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",dir.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32;
+}
+bool ds_open_screenshots(const std::string& output) {
+    return open_folder(fs::absolute(fs::u8path(output)));
+}
+bool ds_open_recordings(const std::string& output) {
+    return open_folder(fs::u8path(output)/"Recordings");
 }
 
 // Don't let the Windows renderer build up extra frames of presentation lag.
@@ -129,7 +133,7 @@ static int launch() {
     auto args = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!args) return 2;
     std::vector<std::string> pass{"DarkSavior"};
-    bool check = false, headless = false, custom_out = false, choose = false;
+    bool check = false, headless = false, custom_out = false, choose = false, scripted = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring a = args[i];
         if (a==L"--restore-profile") {
@@ -175,6 +179,7 @@ static int launch() {
             continue;
         }
         if (a == L"--headless") headless = true;
+        if (a == L"--input" || a == L"--vblanks") scripted = true;
         if (a == L"--out") custom_out = true;
         pass.push_back(utf8(args[i]));
     }
@@ -216,6 +221,7 @@ static int launch() {
     pass.insert(pass.end(), {"--cue", utf8(selection)});
     std::vector<char*> argv;
     for (auto& value : pass) argv.push_back(value.data());
+    achievements::Session session(interactive && !scripted);
     return ds_run(int(argv.size()), argv.data());
 }
 

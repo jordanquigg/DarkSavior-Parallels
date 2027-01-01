@@ -1,5 +1,7 @@
 """Exercise the native settings loop and in-place save state loads in isolation."""
 import argparse
+import configparser
+import json
 import os
 from pathlib import Path
 import shutil
@@ -70,8 +72,6 @@ def main():
     compile_pc.build(menu_test=True)
     shutil.copyfile("PC/disc.txt",compile_pc.PC/"disc.txt")
     settings=root/"settings.ini"
-    from verify_textures import swatch
-    (root/"pack.png").write_bytes(swatch(8,8))
     # A legacy install has prepare_load but no pause preference.
     settings.write_text("[Game]\nprepare_load=1\n[Video]\ninterpolate=1\nstair_camera=1\n"
                         "hd_characters=1\nhd_environments=1\nscenery_depth=0\ncontinuous_water=0\n")
@@ -111,6 +111,13 @@ def main():
     body=log.read_text(errors="replace")
     require(result.returncode==0 and "PASS: F1" in body and "PASS: Same window" in body and
             "PASS: Undo load" in body and "FATAL" not in body, f"Menu checks failed. See {log}")
+    defaults=configparser.ConfigParser(interpolation=None)
+    defaults.read(root/"defaults.ini",encoding="utf-8")
+    for setting in json.loads(Path("recomplauncher.json").read_bytes())["settings"]:
+        for path,value in setting["defaults"].items():
+            section,key=path.split("/",1)
+            require(defaults.get(section,key)==value,f"Launcher and game disagree on {path}")
+    print("PASS. First launch, launcher defaults, Video reset and saved preferences.")
     saved = settings.read_text(encoding="utf-8")
     require(f"pause_on_load={int(args.pause_on_load)}\n" in saved and "prepare_load=" not in saved,
             "Legacy preparation or pause preference error")
@@ -148,11 +155,15 @@ def main():
     require("hd2d=0\n" in saved and (root/"hd2d-off.png").is_file() and
             (root/"hd2d.png").is_file()==("internal_resolution=4" in saved),
             "HD-2D preset navigation or renderer fallback failed")
-    require("texture_pack=0" in saved and (root/"textures.png").is_file(),
-            "Texture pack did not switch off")
-    require(all(key+"=0" in saved for key in ("map_crossings","smooth_backgrounds")),
+    require("texture_pack=" not in saved and not (player.parent/"Textures").exists(),
+            "Unexpected development settings or folder in player")
+    # GPU-only switches keep their previous values when disabled.
+    scenery = "0" if "internal_resolution=4" in saved else "1"
+    require(all(f"{key}={scenery}" in saved for key in ("map_crossings","smooth_backgrounds")),
             "World rendering options did not persist")
-    for name in ("game","modern","original","listening","conflict","controller","scroll","video","effects","stairs","distance","transparency","textures-off","save-settings","profile-locked","audio","preview","slots","confirm","backup","resumed","loaded","continued","undo","undone"):
+    require((root/"shot-5020.png").is_file() and (root/"display-5020.png").is_file(),
+            "Capture menu must save both original and displayed screenshots")
+    for name in ("game","capture","shortcuts","quit","more","modern","original","listening","conflict","controller","scroll","video","effects","stairs","distance","transparency","save-settings","profile-locked","audio","preview","slots","confirm","backup","resumed","loaded","continued","undo","undone"):
         require((root/f"{name}.png").is_file(),f"Missing {name} image at {root}")
     if args.backup:
         require((root/"previous.png").is_file(),"Missing gamepad backup confirmation")

@@ -144,7 +144,7 @@ static void effects_samples(SDL_Renderer* r,bool individual){
     preview(opt,"custom");
     std::fill_n(opt.values.begin()+ui::HDShading,hd2d::Count,0);
     preview(opt,"zero");
-    if(individual)for(int i=ui::HDShading;i<ui::Textures;++i){
+    if(individual)for(int i=ui::HDShading;i<=ui::HDVignette;++i){
         opt.values[i]=100;
         preview(opt,ui::items[i].key);
         opt.values[i]=0;
@@ -205,7 +205,6 @@ static void animated_material(SDL_Renderer* r){
     upload(*g_last);
     capture(r,"animated-");
     auto before=ui::opt;
-    ui::opt[ui::Textures]=0;
     apply_changes(before);
     capture(r,"animated-native-");
     scene=original;
@@ -335,7 +334,114 @@ static void test_route(SDL_Renderer* renderer,uint64_t field){
          <<','<<(s?s->location>>16:65535)<<','<<(s?s->commands.size():0)<<'\n'<<std::flush;
 }
 
+// Exercise the real capture path, including keyboard autorepeat, the paused
+// event loop, controller confirmation and closing the game mid-take.
+static void recording_test(SDL_Renderer* r){
+    static int step=0, count=0, redraws=0;
+    static Uint64 start=0;
+    auto key=[](SDL_Scancode code,bool repeat=false){
+        SDL_Event e{};
+        e.type=SDL_EVENT_KEY_DOWN;
+        e.key.scancode=code;
+        e.key.repeat=repeat;
+        SDL_PushEvent(&e);
+    };
+    auto confirm=[]{
+        SDL_Event e{};
+        e.type=SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        e.gbutton.button=SDL_GAMEPAD_BUTTON_SOUTH;
+        SDL_PushEvent(&e);
+    };
+    switch(step){
+    case 0:
+        if(sat_vblanks()<std::strtoull(SDL_getenv("DS_TEST_RECORD"),nullptr,10))break;
+        key(SDL_SCANCODE_F8);
+        key(SDL_SCANCODE_F8,true);
+        start=SDL_GetTicks();
+        ++step;
+        break;
+    case 1:
+        if(!recording::active)sat_fatal("First recording stopped early");
+        if(menuOpen){
+            if(++redraws==4)key(SDL_SCANCODE_F1);
+            break;
+        }
+        if(++count==10)sample_screen(r,"local-");
+        if(count%60==0)sat_note("Recording test at %d after %llu ms",count,(unsigned long long)(SDL_GetTicks()-start));
+        if(count==30)key(SDL_SCANCODE_F1);
+        if(count==90)SDL_SetWindowSize(g_win,1024,576);
+        if(count==240){
+            sat_note("Capture test: %d fields, %d paused redraws in %llu ms",count,redraws,
+                     (unsigned long long)(SDL_GetTicks()-start));
+            key(SDL_SCANCODE_F8);
+            ++step;
+        }
+        break;
+    case 2:
+        if(recording::active)sat_fatal("F8 failed to stop capture");
+        if(recording::finishing())break;
+        key(SDL_SCANCODE_F1);
+        key(SDL_SCANCODE_O);
+        for(int i=0;i<3;++i)key(SDL_SCANCODE_DOWN);
+        ++step;
+        break;
+    case 3:
+        if(!menuOpen || !panel.recordRow())sat_fatal("Missing recording command");
+        sample_screen(r,"start-");
+        confirm();
+        count=0;
+        ++step;
+        break;
+    case 4:
+        if(!recording::active || menuOpen)sat_fatal("Controller start did not resume");
+        if(++count==60){
+            key(SDL_SCANCODE_F1);key(SDL_SCANCODE_O);
+            for(int i=0;i<3;++i)key(SDL_SCANCODE_DOWN);
+            ++step;
+        }
+        break;
+    case 5:
+        if(!menuOpen || !panel.recordRow())sat_fatal("Recording selection lost");
+        sample_screen(r,"stop-");
+        confirm();
+        ++step;
+        break;
+    case 6:
+        if(recording::active)sat_fatal("Controller stop failed");
+        if(recording::finishing())break;
+        key(SDL_SCANCODE_F8);
+        count=0;
+        ++step;
+        break;
+    case 7:
+        if(!recording::active || menuOpen)sat_fatal("Could not restart capture");
+        if(SDL_getenv("DS_TEST_RECORD_LOAD") && count==29){
+            key(SDL_SCANCODE_F9);
+            key(SDL_SCANCODE_F9);
+            ++step;
+            break;
+        }
+        if(++count==40){key(SDL_SCANCODE_ESCAPE);key(SDL_SCANCODE_RIGHT);confirm();}
+        break;
+    case 8:
+        if(recording::active)sat_fatal("State load did not end recording");
+        if(recording::finishing())break;
+        key(SDL_SCANCODE_F8);
+        count=0;
+        ++step;
+        break;
+    case 9:
+        if(!recording::active || menuOpen)sat_fatal("Could not record after loading");
+        if(++count==40){key(SDL_SCANCODE_ESCAPE);key(SDL_SCANCODE_RIGHT);confirm();}
+        break;
+    }
+}
+
 static bool SDLCALL inspect(SDL_Renderer* renderer){
+    if(SDL_getenv("DS_TEST_RECORD")){
+        recording_test(renderer);
+        return SDL_RenderPresent(renderer);
+    }
     const auto n=sat_vblanks();
     if((SDL_getenv("DS_TEST_PACK") || SDL_getenv("DS_TEST_F12")) &&
        (","+g_cfg.shots+",").find(","+std::to_string(n+1)+",")!=std::string::npos){
@@ -468,7 +574,6 @@ static bool SDLCALL inspect(SDL_Renderer* renderer){
         if(enhanced && SDL_getenv("DS_TEST_PACK_CYCLE"))animated_material(renderer);
         if(enhanced && SDL_getenv("DS_TEST_PACK")){
             const auto before=ui::opt;
-            ui::opt[ui::Textures]=0;
             apply_changes(before);
             capture(renderer,"unpacked-");
             const auto off=ui::opt;

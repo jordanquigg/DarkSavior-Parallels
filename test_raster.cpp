@@ -95,6 +95,36 @@ static bool visibility_checks() {
         if(wall.reverse(feet,eye,false) || wall.reverse(feet,eye,true))return false;
         ++cases;
     }
+    // An elevated pipe cap can overlap a head while the feet are well
+    // below it. Preserve the original order underneath and on the far side.
+    const Box cap{{-16,96,-16},{16,136,16}};
+    const std::array<int,3> nearEye{384,288,384};
+    if(!cap.reverse({0,44,32},nearEye,false) ||
+       cap.reverse({0,44,32},nearEye,true) ||
+       cap.reverse({0,44,0},nearEye,false) ||
+       cap.reverse({0,44,-32},nearEye,false) ||
+       cap.reverse({-24,44,32},nearEye,false) ||
+       cap.reverse({0,-4,32},nearEye,false))return false;
+    for(int rotation=0;rotation<4;++rotation)for(bool mirror:{false,true}){
+        // A sloping wall wraps around an opening. A foot on its near
+        // edge is visible, but one behind the wall is not.
+        std::array<Position,4> wall{{{-32,96,-16},{-32,128,-16},{32,128,16},{32,96,16}}};
+        std::array<Position,4> roof{{{-32,96,-32},{-32,96,32},{32,96,32},{32,96,-32}}};
+        for(auto* face:{&wall,&roof}){
+            if(mirror)std::reverse(face->begin(),face->end());
+            std::rotate(face->begin(),face->begin()+rotation,face->end());
+        }
+        if(!inFrontOfWall(wall,{0,52,0},nearEye) ||
+           !inFrontOfWall(wall,{0,52,12},nearEye) ||
+           inFrontOfWall(wall,{0,52,-12},nearEye) ||
+           inFrontOfWall(wall,{0,52,12},{-384,288,-384}) ||
+           inFrontOfWall(wall,{0,-8,12},nearEye) ||
+           inFrontOfWall(wall,{0,128,12},nearEye) ||
+           inFrontOfWall(wall,{120,52,64},nearEye) ||
+           inFrontOfWall(roof,{0,52,0},nearEye) ||
+           !inFrontOfWall(roof,{0,52,44},nearEye))return false;
+        ++cases;
+    }
     // The two pieces must occupy the same column. A real gap, an
     // offset column and separated edges in projection all stay open.
     const Box bottom{{-24,-4,-20},{24,12,20}},top{{-24,13,-20},{24,29,20}};

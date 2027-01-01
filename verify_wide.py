@@ -10,7 +10,7 @@ import tempfile
 
 import compile_pc
 from verify import HOME, require
-from verify_gpu import WIDE, WIDTHS, rows
+from verify_gpu import WIDE, WIDTHS, rows, write_video
 
 FIELDS = dict(port=1979, bridge=1943, street=35381, gate=22716, arch=55023, log=59712,
               crossing=69492, basin=45536, bed=52742, edges=164926, crew=3082)
@@ -38,7 +38,7 @@ def check(root,exe,states,actions=None):
         out.mkdir()
         src=actions/"crew/state-1.dss" if room=="crew" else states/f"{room}.dss"
         shutil.copyfile(src,out/"state-1.dss")
-        (out/"settings.ini").write_text("[Game]\npause_inactive=0\n[Video]\nvsync=0\nmotion_rate=0\n"
+        write_video(out, "vsync=0\nmotion_rate=0\n"
             f"aspect={aspect}\ninternal_resolution={scale}\ncolour_preset={colour}\nhd_dialogue={int(hd)}\n")
         cmd=[exe,"--out",out,"--restore-slot","1","--shot",str(n),"--vblanks",str(n+2)]
         env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",SATURNKIT_VDP2_HIDE="4" if hide else "0")
