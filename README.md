@@ -11,7 +11,7 @@
 
 **Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
 
-> **Current source.** The Drizzit and movie fixes are available [from source](#build-the-current-source). RecompAchievements is maintained on the [achievements branch](https://github.com/jordanquigg/DarkSavior-Parallels/tree/achievements). The Preview 17 download still includes achievements and predates the fixes.
+> **[Download Preview 18 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.18)**. This build fixes gaps in Drizzit during camera turns and scenery showing through movies. RecompAchievements remains available on the [achievements branch](https://github.com/jordanquigg/DarkSavior-Parallels/tree/achievements) and is absent from the Windows download.
 
 ## Play on Windows
 
@@ -22,7 +22,7 @@
 
 Press **Enter** or **Start** at the title, then **Z** or the bottom face button to confirm. **F1** or **Back/View** opens settings.
 
-**First launch in builds from this source.** On a Direct3D 11 PC, new installs start fullscreen at 16:9 with GPU 4×, 60 FPS, blended transparency, Full HD-2D, HD dialogue and a +15% exploration camera. Press **F11** for a window. Try **2×** internal resolution on slower PCs. Updates keep your choices. To restore defaults, use **Reset tab** on each settings page.
+**First launch.** On a Direct3D 11 PC, new installs start fullscreen at 16:9 with GPU 4×, 60 FPS, blended transparency, Full HD-2D, HD dialogue and a +15% exploration camera. Press **F11** for a window. Try **2×** internal resolution on slower PCs. Updates keep your choices. To restore defaults, use **Reset tab** on each settings page.
 
 ### Requirements
 
