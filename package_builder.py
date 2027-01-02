@@ -15,9 +15,6 @@ compile_pc.py decoder.py runtime_port.py state_devices.py verify.py build_shader
 launcher.cpp dispatch.cpp display.inc fallback.cpp decompiled.cpp m68k_data.c
 settings.h settings.cpp settings_draw.cpp startup.inc bindings.h bindings.cpp menu_host.inc
 recording.h recording.cpp
-achievements.cpp achievements.h achievement_hooks.h achievement_rules.h recomplauncher.json
-licenses/recomp-achievements.txt licenses/cjson.txt licenses/rcheevos.txt
-third_party/recomp_achievements/sources.txt third_party/recomp_achievements/README.md
 checkpoint.h checkpoint.cpp snapshot.h resume.h resume.cpp resume_machine.inc
 actions.cpp actions.h stair_camera.cpp stair_camera.h
 gpu.h gpu.cpp gpu_crossing.inc gpu_lights.inc gpu_held.inc gpu_layers.inc world_view.h
@@ -27,19 +24,13 @@ test_expand.cpp test_raster.cpp test_resume.cpp
 Controls.txt licenses/MFB-Oldstyle.txt licenses/saturn-recomp.txt
 """.split()
 
-SDK = "third_party/recomp_achievements/"
-for relative in (Path(__file__).resolve().parent / SDK / "sources.txt").read_text().splitlines():
-    if not re.fullmatch(r"(?:[A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.[ch]", relative):
-        raise ValueError(f"Invalid SDK source name {relative!r}")
-    WORKER.append(SDK + relative)
-
 # Keep the source archive reproducible without embedding development tools
 # or duplicating notices already supplied by the pinned saturnkit archive.
 FILES = WORKER + """
 .gitattributes .gitignore README.md docs/parallels.svg CONTRIBUTING.md GUIDE.md
 Build.cmd generate_font.py package_builder.py builder/Parallels.cs builder/Window.cs
 START-HERE.txt LICENSE licenses/saturnkit.txt licenses/llvm-mingw.txt licenses/mingw-w64.txt
-test_achievements.cpp verify_achievements.py
+recomplauncher.json
 test_gpu.cpp test_menu.cpp verify_builder.py verify_actions.py verify_checkpoints.py
 verify_depth.py verify_gpu.py verify_maps.py verify_menu.py verify_models.py verify_stairs.py
 verify_startup.py verify_wide.py verify_recording.py

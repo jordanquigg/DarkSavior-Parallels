@@ -8,7 +8,6 @@
 #include <SDL3/SDL_filesystem.h>
 #include "saturn.h"
 #include "checkpoint.h"
-#include "achievements.h"
 #include "stair_camera.h"
 #include <cstdio>
 #include <filesystem>
@@ -133,7 +132,7 @@ static int launch() {
     auto args = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!args) return 2;
     std::vector<std::string> pass{"DarkSavior"};
-    bool check = false, headless = false, custom_out = false, choose = false, scripted = false;
+    bool check = false, headless = false, custom_out = false, choose = false;
     for (int i = 1; i < argc; ++i) {
         std::wstring a = args[i];
         if (a==L"--restore-profile") {
@@ -179,7 +178,6 @@ static int launch() {
             continue;
         }
         if (a == L"--headless") headless = true;
-        if (a == L"--input" || a == L"--vblanks") scripted = true;
         if (a == L"--out") custom_out = true;
         pass.push_back(utf8(args[i]));
     }
@@ -221,7 +219,6 @@ static int launch() {
     pass.insert(pass.end(), {"--cue", utf8(selection)});
     std::vector<char*> argv;
     for (auto& value : pass) argv.push_back(value.data());
-    achievements::Session session(interactive && !scripted);
     return ds_run(int(argv.size()), argv.data());
 }
 

@@ -11,7 +11,7 @@
 
 **Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
 
-> **[Download Preview 17 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.17)**. Preview 17 reorganises F1, adds gameplay recording and brings the new display defaults to fresh installs. Existing players can run the new builder in their current folder to keep their settings and saves.
+> **Current source.** The Drizzit and movie fixes are available [from source](#build-the-current-source). RecompAchievements is maintained on the [achievements branch](https://github.com/jordanquigg/DarkSavior-Parallels/tree/achievements). The Preview 17 download still includes achievements and predates the fixes.
 
 ## Play on Windows
 

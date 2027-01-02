@@ -119,12 +119,6 @@ class ClimaxBody(emit.Body):
         if not self.track:
             return code, successor
         if self.img.base == BASES[2]:
-            # This is the pickup path after the inventory routine returns.
-            # Its nonzero result means the stack was already full.
-            if a == 0x0600DFFE:
-                code += (" if (!c.r[0]) { const auto item=ld32(0x002fb008);"
-                         " if (item==3) achievements::pending.bottle=true;"
-                         " if (item==6) achievements::pending.key=true; }")
             # Mirror P002's pad copies, then route only tagged controller
             # buttons before the jump handler and the shared action branch.
             if a == 0x0600C852:
@@ -169,10 +163,6 @@ class ClimaxBody(emit.Body):
             elif a == 0x06019502:
                 code = "if (world_view::enabled) world_view::queue(c.r[10],c.r[0],c.r[9],0); " + code
                 code = "if (stair_camera::pending) stair_camera::shadow(c.r[10],c.r[0]); " + code
-        elif self.img.base == BASES[3] and a in (0x0027DB72, 0x0027E300, 0x00283E62):
-            # P003 ORs the active Parallel into the completed mask. R2 still
-            # holds that route, even when replaying an already cleared ending.
-            code += " achievements::pending.clear=uint8_t(c.r[2]);"
         elif (a == 0x060304EA and self.img.base == BASES[506]
               and self.img.u32(self.img.base) == 0xA0020009 and self.f.entry == 0x060301C8):
             # P506 can dispatch several file-menu updates between pad polls.
@@ -181,17 +171,6 @@ class ClimaxBody(emit.Body):
             # Leave the held and previous pad words to the original interrupt.
             code = "st32(0x06036654u,0); " + code
         elif self.img.base == BASES[4]:
-            # P004 copies the selected file into live RAM in pieces. Ignore
-            # the intermediate fields, then start from the completed copy.
-            if a == 0x002A088C:
-                code += " achievements::pending.fileLoading=true;"
-            elif a == 0x002A0942:
-                code += " achievements::pending={}; achievements::pending.fileLoaded=true;"
-            elif a == 0x002A5BB2:
-                # The barter opcode has already debited item 3. Only its
-                # bottle payment counts, not the alternative currencies.
-                code += (" if (ld32(0x002fb008)==42 && ld32(0x002fb014)>0"
-                         " && ld8(0x002fb106)) achievements::pending.trade=true;")
             # Only enter the native glyph loop after the confirm/choice
             # branches. R10 survives calls and mid-update save states.
             if a == 0x00293D1C:
@@ -329,8 +308,6 @@ def translate(cue):
             text = '#include "actions.h"\n#include "stair_camera.h"\n#include "world_view.h"\n' + text
         elif module.ns=="p_p004":
             text = '#include "actions.h"\n' + text
-        if module.ns in ("p_p002", "p_p003", "p_p004"):
-            text = '#include "achievement_hooks.h"\n' + text
         header.write_text(text,encoding="utf-8")
     with (OUT / "deferred.tsv").open("w") as f:
         for m in modules:

@@ -92,7 +92,7 @@ struct Panel {
     int tab = Game, row = 0, drag = -1;
     enum Page { Main, CapturePage, More, Effects, Shortcuts } page=Main;
     int parentRow=0, parentOffset=0;
-    bool hasDiscAudio=true, casualWarning=false, quitSelected=false;
+    bool hasDiscAudio=true, quitSelected=false;
     const wchar_t* shotResult=nullptr;
     void open(Page child);
     void back();
