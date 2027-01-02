@@ -9,6 +9,7 @@
 #include "world_view.h"
 #include "dialogue.h"
 #include "recording.h"
+#include "achievements.h"
 #include <cmath>
 namespace ui = settings;
 static SDL_Window* g_win;
@@ -354,6 +355,10 @@ void host_present(const Frame& frame) {
         g_base = Clock::now() - std::chrono::nanoseconds(sat_now());
     }
     events(loaded);
+    if (!menuOpen && !resumePrompt && SDL_GetTicks()>=toastUntil) {
+        if (const auto title=achievements::next_notice())
+            notice(std::wstring(L"Achievement test   \u00b7   ")+title,3000);
+    }
     // One clean video frame per guest field. Paused redraws, F12 and the
     // PC interface never advance or appear in a recording.
     if(recording::active)recording::video(renderer,draw_game);

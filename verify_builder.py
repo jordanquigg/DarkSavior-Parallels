@@ -50,10 +50,7 @@ def inspect(archive, schema=None):
             require(payload.namelist() == list(worker_sources()) and payload.testzip() is None, "Unexpected resources")
             for name in payload.namelist():
                 require(payload.read(name) == (ROOT / name).read_text(encoding="utf-8").encode(), f"Stale input {name}")
-            require(not any("achieve" in name.lower() or name == "recomplauncher.json" for name in payload.namelist()),
-                    "Unexpected achievement dependency in the build worker")
         profile = json.loads(z.read("recomplauncher.json"))
-        require("achievements" not in profile, "Unexpected event list in the launcher profile")
     if schema:
         import jsonschema
         jsonschema.Draft7Validator(json.loads(schema.read_bytes())).validate(profile)

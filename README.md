@@ -1,7 +1,7 @@
 # ![Dark Savior — Parallels](docs/parallels.svg)
 
 <p align="center">
-  <strong><a href="https://github.com/jordanquigg/DarkSavior-Parallels/releases">Download the Windows builder</a></strong>
+  <strong><a href="https://github.com/jordanquigg/DarkSavior-Parallels/releases">Download the standard Windows builder</a></strong>
   &nbsp; ◆ &nbsp; <a href="GUIDE.md">Player guide</a>
   &nbsp; ◆ &nbsp; <a href="Controls.txt">Controls</a>
   &nbsp; ◆ &nbsp; <a href="CONTRIBUTING.md">Source guide</a>
@@ -11,7 +11,7 @@
 
 **Experimental preview.** The game is playable through the opening ship section, F-Bilan and into Jailer’s Island. Testing continues across the different routes. A complete playthrough of every route remains unverified.
 
-> **[Download Preview 18 for Windows x64](https://github.com/jordanquigg/DarkSavior-Parallels/releases/tag/v0.1.0-preview.18)**. This build fixes gaps in Drizzit during camera turns and scenery showing through movies. RecompAchievements remains available on the [achievements branch](https://github.com/jordanquigg/DarkSavior-Parallels/tree/achievements) and is absent from the Windows download.
+> **RecompAchievements branch.** [Build this source](#build-the-current-source) for the 16 achievement events and the Drizzit and movie fixes. The [main branch](https://github.com/jordanquigg/DarkSavior-Parallels/tree/main) and Preview 18 ship without achievement support.
 
 ## Play on Windows
 
@@ -22,7 +22,7 @@
 
 Press **Enter** or **Start** at the title, then **Z** or the bottom face button to confirm. **F1** or **Back/View** opens settings.
 
-**First launch.** On a Direct3D 11 PC, new installs start fullscreen at 16:9 with GPU 4×, 60 FPS, blended transparency, Full HD-2D, HD dialogue and a +15% exploration camera. Press **F11** for a window. Try **2×** internal resolution on slower PCs. Updates keep your choices. To restore defaults, use **Reset tab** on each settings page.
+**First launch in builds from this source.** On a Direct3D 11 PC, new installs start fullscreen at 16:9 with GPU 4×, 60 FPS, blended transparency, Full HD-2D, HD dialogue and a +15% exploration camera. Press **F11** for a window. Try **2×** internal resolution on slower PCs. Updates keep your choices. To restore defaults, use **Reset tab** on each settings page.
 
 ### Requirements
 
@@ -74,7 +74,7 @@ The project includes the Windows builder, translator, runtime adaptations, rende
 
 ### Make the graphical builder
 
-On Windows with Python 3.12 and the .NET Framework C# compiler, run these commands from a checkout or extracted [source ZIP](https://github.com/jordanquigg/DarkSavior-Parallels/archive/refs/heads/main.zip). Packaging requires no disc. The first run downloads the tools into `build/release-tools` and checks their SHA-256 hashes against [bundle_tools.py](bundle_tools.py). Later runs reuse the verified cache.
+On Windows with Python 3.12 and the .NET Framework C# compiler, run these commands from a checkout or extracted [source ZIP](https://github.com/jordanquigg/DarkSavior-Parallels/archive/refs/heads/achievements.zip). Packaging requires no disc. The first run downloads the tools into `build/release-tools` and checks their SHA-256 hashes against [bundle_tools.py](bundle_tools.py). Later runs reuse the verified cache.
 
 ```powershell
 python package_builder.py --windows 0.1.0-local

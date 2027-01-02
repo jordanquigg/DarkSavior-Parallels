@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include "checkpoint.h"
+#include "achievements.h"
 #include "saturn.h"
 #include "snapshot.h"
 #include "settings.h"
@@ -304,6 +305,7 @@ bool recover() {
 }
 
 void loaded() {
+    if (source!=Source::Recovery) achievements::restored();
     if (pending) {
         if (source==Source::Undo) undo.reset();
         else if (source!=Source::Recovery) undo.emplace(std::move(pending->previous));

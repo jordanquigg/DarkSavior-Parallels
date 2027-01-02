@@ -358,7 +358,8 @@ bool scu_deliver(SH2Context& c) {
             }'''),
         ]),
         adapt("video.cpp", [
-            ('#include "saturn.h"', '#include "saturn.h"\n#include "checkpoint.h"'),
+            ('#include "saturn.h"', '#include "saturn.h"\n#include "checkpoint.h"\n#include "achievements.h"'),
+            ('    ++g_vblanks;', '    ++g_vblanks;\n    achievements::field();'),
             ('bool compose = shot || host_wants_frame();',
              'bool compose = shot || host_wants_frame() || checkpoint::save_at==g_vblanks;'),
             ('    scu_raise(IRQ_VBLANK_IN);', '''    if (checkpoint::save_at==g_vblanks && !checkpoint::save())

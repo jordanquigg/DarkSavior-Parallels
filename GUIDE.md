@@ -34,6 +34,24 @@ The window and tab strip stay in place as you change tabs. Long option lists scr
 
 **F1 → Game → Step smoothing** adjusts how the camera rises on stairs and uneven planks. **Full** spreads the rise across a step. **Normal** catches up sooner. **Off** uses the original camera.
 
+### Achievement testing
+
+The US player reads the 16 event names from [the launcher manifest](recomplauncher.json) at build time. Regular standalone play works without RecompLauncher. A live session uses the launcher's notifications and account history. Publishing the list and releasing a compatible player are separate steps.
+
+To check the rules locally, run `python verify_achievements.py` from a configured source checkout. This uses synthetic fields and the bundled [Recomp Achievements SDK](https://github.com/elripalda/RecompAchievements). It checks the IDs, unlock messages and several ways an event could fire incorrectly. Passing these tests alone cannot confirm the five endings.
+
+To test during play, start the following commands from the project root in a fresh PowerShell window. Use an empty folder for `--out` to keep your normal saves separate. Omit `--out build/achievement-practice` to play with the usual saves. Keep a separate log for each run.
+
+```powershell
+$env:RL_SESSION = $null
+$env:RL_ACH_TEST = (Resolve-Path recomplauncher.json).Path
+$env:RL_ACH_TEST_LOG = Join-Path $PWD ("build/achievements-" + [guid]::NewGuid() + ".log")
+New-Item -ItemType Directory -Force build/achievement-practice | Out-Null
+& .\PC\DarkSavior.exe --out build/achievement-practice
+```
+
+The test player shows a notification and records each event once per run. Restart it to repeat a successful test. Loading a snapshot resets the comparison and moves the session to Casual. Collecting an item or finishing a fight after a load can still trigger an event. For **No Scratches**, start before the fight and play through every round without taking damage or loading another state. A captured BIOS-26 can unlock both capture achievements.
+
 ### Capture
 
 Open **F1 → Game → Capture** with **O**, controller **X** or the footer button. **Take screenshot** saves the paused scene without the menu. **Open screenshots** opens the saves folder. Choose **Video clip** to start or stop recording. **Open recordings** opens `PC/Recordings`. During play, **F8** starts and stops recording unless you’ve assigned it to a game control.

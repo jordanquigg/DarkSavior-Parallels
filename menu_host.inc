@@ -55,6 +55,7 @@ static void toggle_menu(bool pad) {
     } else {
         menuOpen = true;
         panel.canSwitch=g_last && ui::at_title(*g_last);
+        panel.casualWarning=achievements::load_changes_mode();
         if (panel.tab==ui::States) {
             panel.refresh();
             panel.select(ui::States,0);
@@ -127,6 +128,7 @@ static void state_key(SDL_Scancode code) {
         confirmUntil=SDL_GetTicks()+3500;
         auto prompt=L"F9 again to load slot "+s;
         if(recording::active)prompt+=L" · Ends recording";
+        if(achievements::load_changes_mode())prompt+=L" · Casual";
         notice(prompt,3500);
     } else {
         perform_state(ui::Panel::Load);

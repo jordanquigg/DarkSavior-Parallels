@@ -431,7 +431,11 @@ struct Canvas {
         }
         if (p.stateOption(p.row)) return items[p.id()].hint;
         if (p.row==Panel::Resume) return L"Resume play.";
-        if(p.armed && p.row!=Panel::Save && recording::active)return L"Loading ends the recording.";
+        if(p.armed && p.row!=Panel::Save){
+            if(recording::active && p.casualWarning)return L"Ends recording and switches achievements to Casual.";
+            if(recording::active)return L"Loading ends the recording.";
+            if(p.casualWarning)return L"Loading switches achievements to Casual.";
+        }
         if (p.row==Panel::Undo) return p.armed ?
             L"Undo once and discard play since the load? Confirm or cancel." :
             L"Return to the moment before the last load.";
