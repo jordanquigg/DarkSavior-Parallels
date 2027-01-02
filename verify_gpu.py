@@ -383,6 +383,31 @@ def check_lava(root, exe, state):
     print("PASS. Mine lava at 4x, widescreen edge, motion, paused toggle and identical state.",flush=True)
 
 
+def check_dragon_faces(old, new, n, first):
+    owners=range(first,first+7*256,256)
+    def commands(folder):
+        out=[]
+        for d,q in zip((folder/f"depth-{n}.csv").read_text().splitlines(),
+                       (folder/f"list-{n}.txt").read_text().splitlines(),strict=True):
+            actor,face,overlap,ctrl,*depths=map(int,d.split(","))
+            # The depth control also turns off wall/actor overlap flags in
+            # the chamber. Keep comparing their geometry and relative order.
+            if actor not in owners:
+                overlap=0
+                ctrl&=~0x06000000
+                q=f"{ctrl:x} "+q.split(" ",1)[1]
+            out.append(((actor,face,overlap,ctrl,*depths),q))
+        return out
+    before,after=commands(old),commands(new)
+    original=set(before)
+    require([cmd for cmd in after if cmd in original]==before,f"Reordered original draw at {n}")
+    added=[cmd for cmd in after if cmd not in original]
+    require(len(added)>=90 and len({a[:2] for a,_ in added})==len(added)
+            and all(a[0] in owners and not a[3]&0x10000 for a,_ in added),
+            f"Missing, duplicated or misplaced interior faces at {n}")
+    return [q for _,q in added]
+
+
 def check_drizzit(root, exe, state):
     """Check both held buffers, then the live model after dismissing the Warden's line."""
     fields=(437739,437741,437744,437763,437775)
@@ -413,13 +438,106 @@ def check_drizzit(root, exe, state):
             return sum(r>110 and g>155 and b>50 for row in frame[324:376]
                        for r,g,b in zip(row[2784:3030:3],row[2785:3030:3],row[2786:3030:3]))
         require(ground(before)>500 and ground(after)==0,f"Opening behind the horns at {n}")
-        # Allow one level of RGB rounding in the final HD-2D resolve.
-        def outside(frame):
-            for y,row in enumerate(frame):
-                yield row if y<312 or y>=392 else row[:2760]+row[3090:]
-        require(all(a==b or all(abs(x-y)<=1 for x,y in zip(a,b))
-                    for a,b in zip(outside(before),outside(after))),f"Change outside the head at {n}")
+        # The collar must cover the far eye as well as the original hole.
+        scales=sum(r<13 and g>=75 and b>30 for line in after[335:355]
+                   for r,g,b in zip(line[2865:2949:3],line[2866:2949:3],line[2867:2949:3]))
+        require(scales>510,f"Far eye showing through the collar at {n}")
+        # The back of the elbow is also open in this shot. Check the entire
+        # frame against the actual added surfaces, including the old collar.
+        patches=[]
+        for q in check_dragon_faces(old,new,n,0x060e0500):
+            x,y=zip(*(map(int,p.split(",")) for p in q.split()[5:]))
+            patches.append((4*(min(x)+38)-8,4*(max(x)+38)+8,4*min(y)-8,4*max(y)+8))
+        elbow=0
+        for y,(a,b) in enumerate(zip(before,after)):
+            if a==b:
+                continue
+            for k,(u,v) in enumerate(zip(a,b)):
+                if abs(u-v)<=1:
+                    continue
+                x=k//3
+                require(any(l<=x<=r and t<=y<=bottom for l,r,t,bottom in patches),
+                        f"Non-dragon change at {n}, {x},{y}")
+                elbow+=245<=x<280 and 308<=y<405
+        require(elbow>150,f"Open elbow at {n}")
     print("PASS. Big Drizzit, both held buffers, live cutscene, widescreen edges and unchanged state.",flush=True)
+
+
+def dragon_comparison(root, exe, state, name, fields):
+    checkpoint=max(fields)+3
+    def play(original):
+        out=root/f"{name}-{original}"
+        out.mkdir()
+        shutil.copyfile(state,out/"state-1.dss")
+        write_video(out,"aspect=5\nvsync=0\ninternal_resolution=4\ncamera_distance=2\nmotion_rate=1\nfilter=0\nhd2d=2\n")
+        env=dict(os.environ,DS_TEST_WINDOW="1",SDL_AUDIO_DRIVER="dummy",DS_TEST_DIALOGUE="1",DS_GPU_TRACE="1")
+        if original:
+            env["DS_TEST_ORIGINAL_DEPTH"]="1"
+        with (out/"test.log").open("wb") as log:
+            subprocess.run([exe,"--out",out,"--restore-slot","1","--shot",",".join(map(str,fields)),
+                            "--checkpoint-at",str(checkpoint),"--vblanks",str(checkpoint+2)],env=env,check=True,
+                           stdout=log,stderr=log,timeout=100,creationflags=subprocess.CREATE_NO_WINDOW)
+        return out
+    old,new=play(True),play(False)
+    for file in ["state-1.dss",*(f"shot-{n}.png" for n in fields)]:
+        require((old/file).read_bytes()==(new/file).read_bytes(),f"Changed simulation or native frame in {file}")
+    return old,new
+
+
+def check_chamber(root, exe, states):
+    """A private posed model and the untouched room with that same model hidden."""
+    n=69730
+    first=0x060e0d00
+    old,new=dragon_comparison(root,exe,states/"posed.dss","chamber",(n,))
+    check_dragon_faces(old,new,n,first)
+    a,b=(rows(out/f"text-{n}.png",WIDE*4,960) for out in (old,new))
+    changed=sum(abs(i-j)>10 for x,y in zip(a,b) if x!=y for i,j in zip(x,y))
+    require(changed>500,"Missing chamber dragon coverage")
+    old,new=dragon_comparison(root,exe,states/"hidden.dss","hidden",(n,))
+    for folder in (old,new):
+        owners={int(line.split(",")[0]) for line in (folder/f"depth-{n}.csv").read_text().splitlines()}
+        require(owners.isdisjoint(range(first,first+7*256,256)),"Hidden dragon appeared")
+    print("PASS. Torture chamber, posed model and hidden control.",flush=True)
+
+
+def check_final_drizzit(root, exe, state):
+    """The same pose from the side, behind and below during the rotating shot."""
+    fields=(248763,248971,249147)
+    old,new=dragon_comparison(root,exe,state,"final-drizzit",fields)
+    for n in fields:
+        check_dragon_faces(old,new,n,0x060dfd00)
+    # Real GPU pixels inside the old gaps. A widescreen-only command can
+    # appear in the geometry trace without filling the centre of the frame.
+    for n,patches in [(248971,[(1448,387),(1398,831),(847,574)]),(249147,[(821,274),(901,362)])]:
+        a,b=(rows(out/f"text-{n}.png",WIDE*4,960) for out in (old,new))
+        for x,y in patches:
+            changed=sum(sum(abs(i-j) for i,j in zip(a[r][c:c+3],b[r][c:c+3]))>16
+                        for r in range(y,y+12) for c in range(3*x,3*(x+12),3))
+            require(changed>110,f"Unfilled joint or muzzle at {n}, {x},{y}")
+    print("PASS. Final Drizzit pan, original draw order, native frames and saved state.",flush=True)
+
+
+def check_movie_planes(root, exe, states):
+    """Private US checkpoints during P512 playback and before P531's end title."""
+    for name,fields in [("level",(264420,264480)),("ending",(270335,270879,270911,270959))]:
+        def play(hidden):
+            out=root/f"movie-{name}-{hidden}"
+            out.mkdir()
+            shutil.copyfile(states/f"{name}.dss",out/"state-1.dss")
+            write_video(out,"aspect=5\ninternal_resolution=4\n")
+            env=dict(os.environ,SDL_AUDIO_DRIVER="dummy",SATURNKIT_VDP2_HIDE=str(int(hidden)))
+            with (out/"test.log").open("wb") as log:
+                subprocess.run([exe,"--out",out,"--headless","--restore-slot","1",
+                                "--shot",",".join(map(str,fields)),"--vblanks",str(fields[-1]+1)],
+                               env=env,check=True,stdout=log,stderr=log,timeout=60,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            return [(out/f"shot-{n}.png").read_bytes() for n in fields]
+        picture,bitmap=play(False),play(True)
+        require(picture[0]!=picture[1],f"Movie did not advance in {name}")
+        require(picture[:2]==bitmap[:2],f"Sprite plane visible through the {name} movie")
+        if name=="ending":
+            require(all(a!=b for a,b in zip(picture[2:],bitmap[2:])), "Missing end title or fade")
+    print("PASS. Movie-only frames match the clean bitmap and the ending title fades in.",flush=True)
 
 
 def check_lift(root, exe, state):
@@ -956,6 +1074,9 @@ def main():
     parser.add_argument("--backgrounds",action="store_true",help="Check the glass walkway and tower in the US title demo")
     parser.add_argument("--mine-state",type=Path,help="Check lava using a US mine entrance state at field 403733")
     parser.add_argument("--drizzit-state",type=Path,help="Check Big Drizzit using the US dialogue state at field 437739")
+    parser.add_argument("--chamber-states",type=Path,help="Check the hidden and posed room 446 models from field 69718")
+    parser.add_argument("--final-drizzit-state",type=Path,help="Check the rotating US Final Drizzit shot from field 248757")
+    parser.add_argument("--movie-states",type=Path,help="Check level.dss at field 264400 and ending.dss at field 270315")
     parser.add_argument("--lift-state",type=Path,help="Ride the bunk-room lift using a US state at field 488856")
     parser.add_argument("--copper-state",type=Path,help="Climb the Copper Castle ladder using a US state at field 528117")
     parser.add_argument("--deck-state",type=Path,help="Check the sea using a US ship battle route field 2600 state")
@@ -1007,6 +1128,12 @@ def main():
         check_lava(root,exe,args.mine_state)
     if args.drizzit_state:
         check_drizzit(root,exe,args.drizzit_state)
+    if args.chamber_states:
+        check_chamber(root,exe,args.chamber_states)
+    if args.final_drizzit_state:
+        check_final_drizzit(root,exe,args.final_drizzit_state)
+    if args.movie_states:
+        check_movie_planes(root,exe,args.movie_states)
     if args.lift_state:
         check_lift(root,exe,args.lift_state)
     if args.copper_state:

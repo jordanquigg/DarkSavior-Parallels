@@ -41,7 +41,7 @@ Build.cmd generate_font.py package_builder.py builder/Parallels.cs builder/Windo
 START-HERE.txt LICENSE licenses/saturnkit.txt licenses/llvm-mingw.txt licenses/mingw-w64.txt
 test_achievements.cpp verify_achievements.py
 test_gpu.cpp test_menu.cpp verify_builder.py verify_actions.py verify_checkpoints.py
-verify_depth.py verify_gpu.py verify_maps.py verify_menu.py verify_stairs.py
+verify_depth.py verify_gpu.py verify_maps.py verify_menu.py verify_models.py verify_stairs.py
 verify_startup.py verify_wide.py verify_recording.py
 """.split()
 

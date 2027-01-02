@@ -402,8 +402,11 @@ void close_collar(){
             Anchor backing{};
             backing.key=anchors[j].key|1;
             backing.depth={anchors[j].depth[3],anchors[j].depth[2],anchors[other].depth[2],anchors[i].depth[2]};
-            size_t at=std::min({i,other,upper,opposite,j});
-            for(size_t k=0;k<at;++k)if((anchors[k].key>>32)==owner){at=k;break;}
+            // Keep the collar in front of inside surfaces. Otherwise the
+            // far eye can appear a second time between the horns.
+            size_t at=0;
+            while(at<anchors.size() && ((anchors[at].key>>32)!=owner || anchors[at].interior))++at;
+            if(at==anchors.size())return;
             commands.insert(commands.begin()+at,lining);
             anchors.insert(anchors.begin()+at,backing);
             return;
@@ -657,7 +660,7 @@ void outside(uint32_t addr,uint32_t obj,uint32_t depths,uint32_t owner) {
 // Project a model into the private draw list. This also works for a
 // neighbouring map whose records have no live SH-2 object slots yet.
 static void project_model(uint32_t owner,Position origin,uint32_t vertices,uint32_t axis,uint32_t face,
-                          bool second,bool direct=false,uint32_t clipped=0,uint32_t cmd=0) {
+                          bool second,bool direct=false,uint32_t clipped=0,uint32_t cmd=0,bool interior=false) {
     if(pending.sides.size()>=1024)return;
     auto valid=[](uint32_t p,unsigned bytes){
         return p>=0x06000000 && p<=0x06100000-bytes;
@@ -749,7 +752,8 @@ static void project_model(uint32_t owner,Position origin,uint32_t vertices,uint3
         }
         const auto& [a,b,c,d]=q.p;
         const int cross=(d.x-a.x)*(c.y-d.y)-(d.y-a.y)*(c.x-d.x);
-        if(visible && ((flags&32) || ((cross<0)!=bool(flags&64))))
+        const bool front=(flags&32) || ((cross<0)!=bool(flags&64));
+        if(visible && front!=interior)
             extra_face(q,z,face,owner,slot);
         if(clipped || (flags&128))break;
     }
@@ -779,6 +783,67 @@ void clipped_face(uint32_t cmd,uint32_t face,uint32_t owner,uint32_t table) {
 #include "gpu_crossing.inc"
 #include "gpu_lights.inc"
 
+// All three articulated dragons use the same seven-part rig. The head
+// and neck use live vertices, the other parts use indexed coordinates.
+// The tail, legs and torso change order between poses. Identify the
+// assembly from the first SH-2 face counts, independent of map or slot.
+static void line_articulated_model() {
+    auto face_count=[](uint32_t o,bool direct){
+        if((ld8(o+9)&14)!=(direct?2:4))return 0u;
+        const uint32_t f=ld32(o+28);
+        if(f<0x06000000 || f>0x060ffffe)return 0u;
+        const unsigned bytes=ld16(f);
+        return (bytes&7) || bytes>0x060ffffeu-f ? 0u : bytes/8;
+    };
+    for(unsigned i=0;i+6<96;++i){
+        const uint32_t first=0x060def00+256*i;
+        if(face_count(first,true)!=31 || face_count(first+512,false)!=20)continue;
+        const auto neck=face_count(first+256,true);
+        if(neck!=5 && neck!=7)continue;
+        std::array<unsigned,4> body;
+        for(unsigned j=0;j<body.size();++j)body[j]=face_count(first+256*(j+3),false);
+        std::sort(body.begin(),body.end());
+        if(body[0]!=16 || body[1]!=29 || body[2]!=29 || body[3]<61 || body[3]>68)continue;
+        // Only back pieces already in the display list. A hidden head
+        // or an absent limb must stay hidden. Never issue guest commands.
+        std::vector<uint64_t> submitted;
+        int farthest=0;
+        auto remember=[&](const Anchor& a,int depth){
+            if(uint32_t(a.key>>32)-first>=7*256u || a.backdrop)return;
+            submitted.push_back(a.key);
+            farthest=std::max(farthest,depth);
+        };
+        for(unsigned k=0;k<1024;++k)if(pending.depth[k])remember(pending.anchors[k],pending.depth[k]);
+        for(const auto& f:pending.sides)remember(f.anchor,f.order.depth);
+        if(submitted.empty())return;
+        std::sort(submitted.begin(),submitted.end());
+        auto& faces=pending.sides;
+        const auto begin=faces.size();
+        for(unsigned j=0;j<7;++j){
+            const uint32_t o=first+256*j;
+            const auto it=std::lower_bound(submitted.begin(),submitted.end(),key(o,0));
+            if(it==submitted.end() || (*it>>32)!=o)continue;
+            for(bool second:{false,true})
+                project_model(o,position(o),ld32(o+16),ld32(o+24),ld32(o+28),second,j<2,0,0,true);
+        }
+        // Reuse each face's material, corner lights and motion identity.
+        // Draw inside surfaces far-to-near underneath the whole assembly
+        // so an interior can never win over an original exterior texel.
+        auto b=faces.begin()+begin;
+        faces.erase(std::remove_if(b,faces.end(),[&](const Face& f){
+            return std::binary_search(submitted.begin(),submitted.end(),f.anchor.key);
+        }),faces.end());
+        b=faces.begin()+begin;
+        std::stable_sort(b,faces.end(),[](const Face& a,const Face& b){return a.order<b.order;});
+        for(;b!=faces.end();++b){
+            b->anchor.interior=true;
+            b->quad.ctrl&=~gpu::extraFace; // Also inside the original viewport.
+            b->order={farthest+1,0};
+        }
+        return;
+    }
+}
+
 // During fights and scripted views the camera tracks a separate target.
 // Project it with this list's view matrix so a hit flash, jump or missing
 // sprite can't shift the focus between fighters. Match the foot-level
@@ -793,6 +858,7 @@ static uint16_t focus_depth(const Table& t){
 
 void upload(uint32_t source) {
     if(source==0x060e9700 && pending.world){
+        if(fixDepth)line_articulated_model();
         const unsigned room=ld16(0x060fdd3e);
         const bool preview=connected && !ld8(0x060fdcef) && !ld8(0x060fdcf2);
         if(preview || (room<crossing::rooms && crossing::water_surface(room)))crossing::extend(preview);

@@ -46,6 +46,7 @@ struct Anchor {
     std::array<uint16_t,4> depth{};
     uint32_t placement=0;
     bool backdrop=false;
+    bool interior=false; // Behind both exterior faces and the collar lining.
 };
 using Travel=std::array<Point,4>;
 enum class Water { Local, Native, Aligned, Swamp };

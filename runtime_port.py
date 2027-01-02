@@ -497,8 +497,16 @@ void vdp2_compose(Frame& f) {'''),
             ('    const std::vector<RasterWrite>& raster = video_raster_writes();',
              '''    const std::vector<RasterWrite>& raster = video_raster_writes();
     if(enhanced)gpu::layers.plane.side=raster.empty() && !(hide&2)?gpu_rotation_plane(rbg):0;'''),
-            ('    if (!(tvmd & 0x8000)) return;', '''    const bool enhanced=gpu::prepare(f.w==352 && f.h==240 && (tvmd&0x8000),sat_vblanks());
-    dialogue::begin(f.w==352 && f.h==240 && (tvmd&0x8000));
+            ('    if (!(tvmd & 0x8000)) return;', '''    // The in-game movie players use a direct-colour NBG0 bitmap under
+    // a single blended sprite plane. P512 leaves the level in that plane
+    // and P531 fades in an end title. At maximum attenuation the Saturn
+    // mix still leaks 1/32 of the old picture, even into the black bars.
+    const bool movie=(reg(0x20)&0x1d)==1 && (reg(0x28)&0x7f)==0x42 &&
+                     reg(0xec)==0x40 && reg(0xe0)==0x8420;
+    const bool clearSprites=movie && (reg(0x100)&31)==31;
+    const bool scene=!movie && f.w==352 && f.h==240 && (tvmd&0x8000);
+    const bool enhanced=gpu::prepare(scene,sat_vblanks());
+    dialogue::begin(scene);
     if (!(tvmd & 0x8000)) return;'''),
             ('        for (int x = 0; x < f.w; ++x) {','''        const int side=enhanced?gpu::layers.side:0;
         if(enhanced)gpu_line(y);
@@ -531,7 +539,7 @@ void vdp2_compose(Frame& f) {'''),
     };'''),
             ('sprite_pixel(fb[y * 512 + x],', 'sprite_pixel(fb_pixel(x, y >> interlaced),'),
             ('            if (!(hide & 1) && !(wctl[L_SPRITE] && windowed(wctl[L_SPRITE], x, y)) && sprite_pixel(fb_pixel(x, y >> interlaced), l[L_SPRITE]))',
-             '''            const bool hidden=(hide&1) || (wctl[L_SPRITE] && windowed(wctl[L_SPRITE],x,y));
+             '''            const bool hidden=clearSprites || (hide&1) || (wctl[L_SPRITE] && windowed(wctl[L_SPRITE],x,y));
             if (!enhanced && !hidden && sprite_pixel(fb_pixel(x,y >> interlaced),l[L_SPRITE]))'''),
             ('            const Pix& t = top >= 0 ? l[top] : back;', '''            if(enhanced) {
                 gpu_background(x,y,top>=0?l[top]:back,second>=0?l[second]:back,hidden,

@@ -286,7 +286,10 @@ The following optional `verify_gpu.py` checks take private US snapshots. They wo
 | `--log-state PATH` | 59697 | Check both joins and the rim of a moving log above the water. |
 | `--crossing-state PATH` | 69479 | Walk across the plank bridge and back. Check both map changes, the far bank, the red bird and the positions of the logs. |
 | `--dma-state PATH` | 76585 | Resume the interrupted display list, watch the encounter and enter the Bios fight. |
-| `--drizzit-state PATH` | 437739 | Check the scales behind Big Drizzit’s horns on both saved buffers, then advance the Warden’s line and compare the live scene and final game state. |
+| `--drizzit-state PATH` | 437739 | Check Big Drizzit’s collar, eye and elbow on both saved buffers, then advance the Warden’s line and compare the live scene and saved state. |
+| `--final-drizzit-state PATH` | 248757 | Check the rotating camera shot from the side, behind and below. Compare the muzzle, limbs, original draw order and saved state. |
+| `--movie-states FOLDER` | 264400 and 270315 | Compare `level.dss` and `ending.dss` with the isolated movie bitmap and check that the ending title still fades in. |
+| `--chamber-states FOLDER` | 69718 | Compare the private torture chamber fixtures `posed.dss` and `hidden.dss`. The first exposes the model for inspection. The second checks that the story can keep it hidden. |
 | `--lift-state PATH` | 488856 | Ride the lift, then walk past the bunks at the lower stop. Check that the furniture stays behind Garian with both Original and +15% camera distance. |
 | `--copper-state PATH` | 528117 | Watch the ladder lower against the pillar after the Copper Statue fight. Climb through both rooms and check that the rungs stay behind Garian. |
 
@@ -295,6 +298,8 @@ Run `python verify_gpu.py --backgrounds` for the glass walkway, tower bridges an
 Run `python verify_gpu.py --mine-state PATH` with the US mine entrance snapshot at field 403733 to check the lava at 4x, the widescreen corner, motion and switching Smooth backgrounds on and off while paused. The test compares native frames and the full saved game state in both modes.
 
 ### Checking maps
+
+Run `python verify_models.py` to check the US model tables and screen groups of neighbouring 3D objects for missing surfaces. The command reads `PC/disc.txt` or accepts `--cue PATH`. It writes counts and model references to `build/model-audit.json`. The `dragons` section isolates the three seven-part models from nearby objects. The `groups` section ranks potential holes in the rest pose across 36 views. The projection ignores texture cutouts and scripts, so use the GPU checks above to confirm a suspected issue.
 
 Run `python verify_maps.py` after building to check the US disc's map directory, exit pairs and model references. The report stays in a new folder under `build`. The following optional checks use private copies of US states.
 
